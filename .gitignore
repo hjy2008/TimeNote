@@ -1,0 +1,23 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.vscode/
+
+# Drift 生成文件（如需可删除此行）
+lib/data/local/database.g.dart
+
+# 大模型文件（模型可由 tools/export_onnx.py 生成，不入库）
+# assets/models/structbert_zeroshot.onnx
+
+# Android
+android/.gradle/
+android/local.properties
+android/key.properties
+
+# 系统
+.DS_Store

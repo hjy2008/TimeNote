@@ -1,0 +1,49 @@
+name: tasks_flutter
+description: "智能日程 · 读取通知 → 本地零样本分类 → LLM 提取 → 液态玻璃界面"
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # ── UI ──
+  cupertino_icons: ^1.0.8
+  flutter_animate: ^4.5.0        # 液态玻璃入场/高光动画
+
+  # ── 状态管理 ──
+  flutter_riverpod: ^2.5.1
+
+  # ── 本地存储（sqflite，免代码生成，便于骨架直接运行）──
+  sqflite: ^2.3.3
+  path_provider: ^2.1.4
+  path: ^1.9.0
+
+  # ── 端侧推理 (Tier2 本地分类) ──
+  onnxruntime: ^1.4.1
+
+  # ── 后台任务 (WorkManager 延迟批处理) ──
+  workmanager: ^0.5.2
+
+  # ── 网络 (Tier3 LLM 提取) ──
+  http: ^1.2.2
+
+  # ── 工具 ──
+  intl: ^0.19.0
+  collection: ^1.18.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/models/structbert_zeroshot.onnx
+    - assets/models/vocab.txt
+  shaders:
+    - shaders/liquid_glass.frag
