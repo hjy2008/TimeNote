@@ -4,6 +4,7 @@ import '../../core/constants.dart';
 import '../../core/theme/animations.dart';
 import '../../core/theme/liquid_glass.dart';
 import '../../data/repositories/channel_repository.dart';
+import '../../data/models/llm_channel.dart';
 import '../../services/background/notification_bridge.dart';
 import 'llm_channels_page.dart';
 

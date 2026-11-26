@@ -32,8 +32,8 @@ class ZeroShotClassifier {
 
   static Future<ZeroShotClassifier> load() async {
     if (_instance != null) return _instance!;
-    final env = OrtEnv.instance();
-    await env.init();
+    final env = OrtEnv.instance;
+    env.init();
     final modelBytes = await rootBundle.load(AppConstants.onnxModelAsset);
     final opts = OrtSessionOptions();
     final session = OrtSession.fromBuffer(
@@ -78,7 +78,7 @@ class ZeroShotClassifier {
       'token_type_ids': tokenType,
     };
     final runOptions = OrtRunOptions();
-    final outputs = await _session.runAsync(runOptions, inputs);
+    final outputs = await _session.runAsync(runOptions, inputs) ?? <OrtValue?>[];
     // outputs[0].value 形状为 [batch=1, 3] -> [[logit0, logit1, logit2]]
     final out = outputs[0]!.value as List;
     final row = out.first as List;

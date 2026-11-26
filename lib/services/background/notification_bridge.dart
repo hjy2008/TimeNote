@@ -14,7 +14,7 @@ class NotificationBridge {
 
   /// 通知流
   Stream<RawNotification> get notifications =>
-      _events.receiveBroadcastStream().map(_parse).whereType<RawNotification>();
+      _events.receiveBroadcastStream().map(_parse).where((e) => e != null).cast<RawNotification>();
 
   RawNotification? _parse(dynamic raw) {
     if (raw is! Map) return null;
