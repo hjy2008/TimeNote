@@ -6,20 +6,35 @@ import 'package:flutter/material.dart';
 /// shader 资源见 shaders/liquid_glass.frag，需在 pubspec 的 flutter.shaders 中声明。
 class LiquidGlassShader {
   LiquidGlassShader._();
-  static ui.FragmentProgram? _program;
+  static ui.FragmentProgram? _highlight;
+  static ui.FragmentProgram? _refraction;
 
-  /// 应用启动时预加载（main() 中 await 调用）；失败则自动回退到纯边框样式。
+  /// 应用启动时预加载（main() 中 await 调用）；失败则自动回退。
   static Future<void> load() async {
-    if (_program != null) return;
-    try {
-      _program = await ui.FragmentProgram.fromAsset('shaders/liquid_glass.frag');
-    } catch (_) {
-      _program = null;
+    if (_highlight == null) {
+      try {
+        _highlight =
+            await ui.FragmentProgram.fromAsset('shaders/liquid_glass.frag');
+      } catch (_) {
+        _highlight = null;
+      }
+    }
+    if (_refraction == null) {
+      try {
+        _refraction =
+            await ui.FragmentProgram.fromAsset('shaders/glass_refraction.frag');
+      } catch (_) {
+        _refraction = null;
+      }
     }
   }
 
-  static bool get available => _program != null;
-  static ui.FragmentShader? createShader() => _program?.fragmentShader();
+  static bool get available => _highlight != null;
+  static ui.FragmentShader? createShader() => _highlight?.fragmentShader();
+
+  /// 真实背景折射着色器（需配合 setImageSampler 传入背景纹理）
+  static ui.FragmentShader? createRefractionShader() =>
+      _refraction?.fragmentShader();
 }
 
 /// 叠在模糊玻璃层之上的高光着色器层（自带时间动画）

@@ -1,22 +1,24 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'animations.dart';
 import 'app_theme.dart';
 import 'glass_shader.dart';
+import 'refraction.dart';
 
 /// ─────────────────────────────────────────────────────────────
-/// 液态玻璃卡片（iOS 26 "Liquid Glass" 风格近似实现）
+/// 液态玻璃卡片（iOS 26 "Liquid Glass" 风格）
 ///
 /// 组成：
 ///   1. 背景模糊（BackdropFilter + ImageFilter.blur）—— 透出下层色彩
-///   2. 半透明渐变玻璃着色（顶部更亮）
-///   3. 高光描边（线性渐变 shader 的 1px 边框，模拟镜面反射）
-///   4. 柔和投影
-/// 说明：真正的折射/色散需 fragment shader，这里用「模糊+高光+着色」达到视觉近似，
-///      如需极致效果可在 BackdropFilter 下接入自定义 FragmentProgram。
+///   2. [refract=true] 真实背景折射层（离屏采样 + 法线偏移 UV，见 glass_refraction.frag）
+///   3. 半透明渐变玻璃着色（顶部更亮）
+///   4. 高光描边 + 程序化高光着色器（非折射模式）
+///   5. 柔和投影
 /// ─────────────────────────────────────────────────────────────
 class LiquidGlass extends StatelessWidget {
   final Widget child;
@@ -25,6 +27,7 @@ class LiquidGlass extends StatelessWidget {
   final double blur;
   final double tint;
   final bool shadow;
+  final bool refract; // 是否启用真实背景折射
   final VoidCallback? onTap;
 
   const LiquidGlass({
@@ -35,6 +38,7 @@ class LiquidGlass extends StatelessWidget {
     this.blur = 22,
     this.tint = 0.18,
     this.shadow = true,
+    this.refract = false,
     this.onTap,
   });
 
@@ -48,6 +52,13 @@ class LiquidGlass extends StatelessWidget {
         filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
         child: Stack(
           children: [
+            // 真实背景折射（采样离屏背景纹理）
+            if (refract)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: BackgroundRefractionLayer(radius: radius),
+                ),
+              ),
             // 玻璃着色
             Positioned.fill(
               child: DecoratedBox(
@@ -74,12 +85,13 @@ class LiquidGlass extends StatelessWidget {
                 ),
               ),
             ),
-            // 着色器高光（边缘反射 / 镜面 / 流动光带 / 折射波纹）
-            Positioned.fill(
-              child: IgnorePointer(
-                child: GlassShaderOverlay(radius: radius),
+            // 程序化高光着色器（折射模式下由折射着色器自带高光，避免叠加过亮）
+            if (!refract)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: GlassShaderOverlay(radius: radius),
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -95,7 +107,6 @@ class LiquidGlass extends StatelessWidget {
               blurRadius: 30,
               offset: const Offset(0, 14),
             ),
-            // 极淡的内发光
             BoxShadow(
               color: Colors.white.withOpacity(0.04),
               blurRadius: 2,
@@ -114,7 +125,7 @@ class LiquidGlass extends StatelessWidget {
   }
 }
 
-/// 高光描边：沿圆角矩形绘制一条左上亮、右下略亮的渐变边
+/// 高光描边
 class _SpecularBorderPainter extends CustomPainter {
   final double radius;
   const _SpecularBorderPainter({required this.radius});
@@ -133,9 +144,9 @@ class _SpecularBorderPainter extends CustomPainter {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
-          Color(0xD9FFFFFF), // 左上强高光
+          Color(0xD9FFFFFF),
           Color(0x14FFFFFF),
-          Color(0x66FFFFFF), // 右下反光
+          Color(0x66FFFFFF),
         ],
         stops: [0.0, 0.5, 1.0],
       ).createShader(rect);
@@ -147,7 +158,7 @@ class _SpecularBorderPainter extends CustomPainter {
       oldDelegate.radius != radius;
 }
 
-/// 动态渐变背景：几团缓慢漂移的模糊光晕，为玻璃提供可折射的色彩
+/// 动态渐变背景：离屏捕获为纹理供折射采样 + 几团缓慢漂移的模糊光晕 + 暗角
 class GlassBackground extends StatefulWidget {
   final Widget child;
   const GlassBackground({super.key, required this.child});
@@ -159,17 +170,46 @@ class GlassBackground extends StatefulWidget {
 class _GlassBackgroundState extends State<GlassBackground>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  final GlobalKey _bgKey = GlobalKey();
+  late final ValueNotifier<BackgroundSnapshot> _snapshot;
+  Timer? _captureTimer;
 
   @override
   void initState() {
     super.initState();
+    _snapshot = ValueNotifier(const BackgroundSnapshot());
     _controller =
         AnimationController(vsync: this, duration: const Duration(seconds: 18))
           ..repeat();
+    // 周期离屏捕获背景（背景移动缓慢，350ms 足够，避免频繁 GPU 回读）
+    _captureTimer =
+        Timer.periodic(const Duration(milliseconds: 350), (_) => _capture());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _capture());
+  }
+
+  Future<void> _capture() async {
+    final ctx = _bgKey.currentContext;
+    if (ctx == null) return;
+    final ro = ctx.findRenderObject();
+    if (ro is! RenderRepaintBoundary || !ro.hasSize || ro.size.isEmpty) return;
+    try {
+      final origin = ro.localToGlobal(Offset.zero);
+      final size = ro.size;
+      final img = await ro.toImage(pixelRatio: 1.0);
+      final old = _snapshot.value.image;
+      _snapshot.value =
+          BackgroundSnapshot(image: img, origin: origin, size: size);
+      old?.dispose();
+    } catch (_) {
+      // 忽略捕获失败（自愈，下个周期重试）
+    }
   }
 
   @override
   void dispose() {
+    _captureTimer?.cancel();
+    _snapshot.value.image?.dispose();
+    _snapshot.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -202,56 +242,69 @@ class _GlassBackgroundState extends State<GlassBackground>
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _bgLayer(double t) {
     return DecoratedBox(
       decoration: const BoxDecoration(gradient: AppTheme.backgroundGradient),
+      child: Stack(
+        children: [
+          _blob(
+            top: 60 + 50 * math.sin(t),
+            left: -60 + 40 * math.cos(t),
+            size: 320,
+            color: AppTheme.accent,
+            opacity: 0.45,
+          ),
+          _blob(
+            top: 380 + 60 * math.cos(t),
+            right: -80 + 50 * math.sin(t),
+            size: 360,
+            color: AppTheme.accentAlt,
+            opacity: 0.42,
+          ),
+          _blob(
+            bottom: 40,
+            left: 100 + 70 * math.sin(t * 0.8),
+            size: 300,
+            color: const Color(0xFF00C2A8),
+            opacity: 0.28,
+          ),
+          // 暗角
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: const Alignment(0, -0.2),
+                    radius: 1.15,
+                    colors: [
+                      Colors.transparent,
+                      Colors.black.withOpacity(0.42),
+                    ],
+                    stops: const [0.55, 1.0],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefractionScope(
+      notifier: _snapshot,
       child: AnimatedBuilder(
         animation: _controller,
         builder: (context, child) {
           final t = _controller.value * 2 * math.pi;
           return Stack(
+            fit: StackFit.expand,
             children: [
-              _blob(
-                top: 60 + 50 * math.sin(t),
-                left: -60 + 40 * math.cos(t),
-                size: 320,
-                color: AppTheme.accent,
-                opacity: 0.45,
-              ),
-              _blob(
-                top: 380 + 60 * math.cos(t),
-                right: -80 + 50 * math.sin(t),
-                size: 360,
-                color: AppTheme.accentAlt,
-                opacity: 0.42,
-              ),
-              _blob(
-                bottom: 40,
-                left: 100 + 70 * math.sin(t * 0.8),
-                size: 300,
-                color: const Color(0xFF00C2A8),
-                opacity: 0.28,
-              ),
-              // 暗角：增强纵深与玻璃对比
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: const Alignment(0, -0.2),
-                        radius: 1.15,
-                        colors: [
-                          Colors.transparent,
-                          Colors.black.withOpacity(0.42),
-                        ],
-                        stops: const [0.55, 1.0],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              if (child != null) Positioned.fill(child: child),
+              // 仅背景层离屏捕获（不含页面内容，避免折射自身）
+              RepaintBoundary(key: _bgKey, child: _bgLayer(t)),
+              if (child != null) child,
             ],
           );
         },

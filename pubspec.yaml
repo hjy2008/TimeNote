@@ -47,3 +47,4 @@ flutter:
     - assets/models/vocab.txt
   shaders:
     - shaders/liquid_glass.frag
+    - shaders/glass_refraction.frag

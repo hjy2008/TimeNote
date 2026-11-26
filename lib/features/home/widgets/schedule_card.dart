@@ -32,6 +32,7 @@ class ScheduleCard extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 14),
       child: LiquidGlass(
         onTap: onTap,
+        refract: true,
         padding: const EdgeInsets.all(16),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,

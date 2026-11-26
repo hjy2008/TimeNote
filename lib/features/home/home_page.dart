@@ -133,6 +133,7 @@ class HomePage extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 32),
         child: LiquidGlass(
           radius: 28,
+          refract: true,
           padding: const EdgeInsets.all(28),
           child: Column(
             mainAxisSize: MainAxisSize.min,

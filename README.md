@@ -147,13 +147,12 @@ tasks-flutter/
 ## 6. 液态玻璃 UI 与动画
 
 - **玻璃质感**：`BackdropFilter` 背景模糊 + 半透明渐变着色 + 高光描边（线性渐变 shader）+ 柔和投影。
-- **自定义着色器（FragmentProgram）**：`shaders/liquid_glass.frag` 用圆角矩形 SDF 叠加「边缘一圈高光 + 左上镜面反射 + 流动斜向光带 + 细微波纹折射感」，带时间动画，实现真正的玻璃光泽与液态流动感（`GlassShaderOverlay`，启动时预加载，失败自动回退纯边框）。
-- **动态背景**：3 团缓慢漂移的模糊光晕，为玻璃提供可折射的色彩。
-- **平滑过渡**：
-  - 自定义页面转场 `GlassPageRoute`：淡入 + 上滑 + 微缩放 + 背景纵深。
-  - 列表卡片错峰入场 `FadeSlideIn`（逐张 delay）。
-  - 所有可点玻璃元素按压回弹 `PressableScale`。
-- 如需更强折射（真实采样背景纹理），可进一步用 `ImageFilter.shader` 或对背景做离屏渲染后作为 `sampler2D` 传入着色器。
+- **自定义着色器（FragmentProgram）**：
+  - `shaders/liquid_glass.frag`：程序化高光（边缘一圈高光 + 左上镜面反射 + 双层焦散流光 + 扫光带 + 波纹 + 颗粒）。
+  - `shaders/glass_refraction.frag`：**真实背景纹理折射**——采样离屏捕获的背景纹理（`sampler2D`），按圆角玻璃 SDF 法线偏移 UV，在边缘产生放大/扭曲的折射，并叠加高光。启用位：`LiquidGlass(refract: true)`（首页卡片/空状态已开启）。
+- **背景离屏采样**：`GlassBackground` 用 `RepaintBoundary` 只捕获「背景层」（渐变+光晕+暗角，不含页面内容），每 350ms 调用 `toImage()` 生成纹理，经 `RefractionScope` 提供给玻璃卡片，`setImageSampler` 传入着色器。
+- **动态背景**：3 团缓慢漂移的模糊光晕 + 暗角，为玻璃提供可折射的色彩。
+- **平滑过渡**：`GlassPageRoute` 页面转场（淡入+上滑+微缩放+纵深）、`FadeSlideIn` 卡片错峰入场、`PressableScale` 按压回弹。
 
 ---
 
@@ -201,7 +200,7 @@ python tools/verify_onnx.py        # 独立验证
 
 - [ ] `onnxruntime` Dart 插件的张量 API 可能随版本略有差异，首次接入需按版本微调 `zero_shot_classifier.dart` 的 `OrtValueTensor` 调用。
 - [x] 液态玻璃 `FragmentProgram` 着色器（边缘高光 / 镜面 / 流动光带 / 波纹），见 `shaders/liquid_glass.frag` 与 `lib/core/theme/glass_shader.dart`。
-- [ ] 真实背景纹理折射（离屏采样 + `ImageFilter.shader`）可进一步增强。
+- [x] **真实背景纹理折射**：离屏采样背景（`RepaintBoundary.toImage`）+ `glass_refraction.frag`（法线偏移 UV + `setImageSampler`），见 `lib/core/theme/refraction.dart`。
 - [ ] Dart BERT 分词器覆盖常用中英文与标点；如需 100% 覆盖罕见 Unicode，可对照 `test/fixtures` 扩展用例。
 - [ ] 可增加：日程提醒通知、周视图、按 App 配置监听开关、渠道连通性测试按钮。
 - [ ] iOS 端需替换通知监听实现（Notification Service Extension / 通知中心不可通用）。
