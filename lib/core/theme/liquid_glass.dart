@@ -233,6 +233,24 @@ class _GlassBackgroundState extends State<GlassBackground>
                 color: const Color(0xFF00C2A8),
                 opacity: 0.28,
               ),
+              // 暗角：增强纵深与玻璃对比
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: const Alignment(0, -0.2),
+                        radius: 1.15,
+                        colors: [
+                          Colors.transparent,
+                          Colors.black.withOpacity(0.42),
+                        ],
+                        stops: const [0.55, 1.0],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               if (child != null) Positioned.fill(child: child),
             ],
           );
