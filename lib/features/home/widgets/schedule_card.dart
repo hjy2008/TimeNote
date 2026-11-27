@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import 'package:flutter/services.dart';
+
+import '../../../core/app_settings.dart';
 import '../../../core/theme/glass_menu.dart';
 import '../../../core/theme/liquid_glass.dart';
 import '../../../data/models/schedule_item.dart';
@@ -13,12 +16,16 @@ class ScheduleCard extends StatelessWidget {
   final VoidCallback? onCopy;
   final VoidCallback? onDelete;
 
+  /// 标记 / 取消完成（滑动触发，方向由设置里的「对调方向」决定）
+  final VoidCallback? onToggleDone;
+
   ScheduleCard({
     super.key,
     required this.item,
     this.onTap,
     this.onCopy,
     this.onDelete,
+    this.onToggleDone,
   });
 
   Color get _accent {
@@ -53,11 +60,84 @@ class ScheduleCard extends StatelessWidget {
         destructive: true,
         onTap: () => onDelete?.call());
 
+    // 滑动方向：默认 左滑(向左) = 完成，右滑 = 删除；设置里可对调
+    final swap = AppSettings.instance.swipeSwap;
+    final leftDeletes = swap; // 左滑是否为删除
+    final rightDeletes = !swap;
+
+    Widget swipeBg(bool deletes) {
+      if (deletes) {
+        return Container(
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Color(0xFFFF6B6B).withOpacity(0.16),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: Color(0xFFFF6B6B).withOpacity(0.5)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.delete_outline_rounded,
+                  size: 18, color: Color(0xFFFF6B6B)),
+              SizedBox(width: 6),
+              Text('删除',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFFF6B6B))),
+            ],
+          ),
+        );
+      }
+      return Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: Color(0xFF00C2A8).withOpacity(0.14),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: Color(0xFF00C2A8).withOpacity(0.5)),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(item.completed
+                ? Icons.undo_rounded
+                : Icons.check_circle_outline_rounded,
+                size: 18, color: Color(0xFF00C2A8)),
+            SizedBox(width: 6),
+            Text(item.completed ? '取消完成' : '标记完成',
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF00C2A8))),
+          ],
+        ),
+      );
+    }
+
     // RepaintBoundary：列表滚动时平移已光栅化的卡片，不再整卡重绘
     return RepaintBoundary(
       child: Padding(
         padding: EdgeInsets.only(bottom: 14),
-        child: GlassCard(
+        child: Dismissible(
+          key: ValueKey('swipe-${item.id}'),
+          // 右滑(startToEnd) 与 左滑(endToStart) 的背景按方向显示
+          background: Align(
+              alignment: Alignment.centerLeft, child: swipeBg(rightDeletes)),
+          secondaryBackground: Align(
+              alignment: Alignment.centerRight, child: swipeBg(leftDeletes)),
+          // 完成：触发后卡片弹回；删除：直接移除
+          onConfirmDismiss: (direction) async {
+            final left = direction == DismissDirection.endToStart;
+            if (left ? leftDeletes : rightDeletes) {
+              HapticFeedback.mediumImpact();
+              onDelete?.call();
+              return true;
+            }
+            HapticFeedback.mediumImpact();
+            onToggleDone?.call();
+            return false;
+          },
+          child: GlassCard(
           onTap: onTap,
           refract: true,
           blur: 12,
@@ -82,16 +162,26 @@ class ScheduleCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 左侧色条 + 图标
+            // 左侧色条 + 图标（已完成变灰勾）
             Container(
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                color: _accent.withOpacity(0.22),
+                color: item.completed
+                    ? context.fg(0.10)
+                    : _accent.withOpacity(0.22),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: _accent.withOpacity(0.5)),
+                border: Border.all(
+                    color: item.completed
+                        ? context.fg(0.20)
+                        : _accent.withOpacity(0.5)),
               ),
-              child: Icon(Icons.event_available_rounded, color: _accent, size: 22),
+              child: Icon(
+                  item.completed
+                      ? Icons.check_rounded
+                      : Icons.event_available_rounded,
+                  color: item.completed ? context.fg(0.55) : _accent,
+                  size: 22),
             ),
             SizedBox(width: 14),
             Expanded(
@@ -105,8 +195,13 @@ class ScheduleCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
-                      color: context.fg(1),
+                      color: item.completed
+                          ? context.fg(0.45)
+                          : context.fg(1),
                       height: 1.25,
+                      decoration: item.completed
+                          ? TextDecoration.lineThrough
+                          : TextDecoration.none,
                     ),
                   ),
                   SizedBox(height: 6),
@@ -161,6 +256,7 @@ class ScheduleCard extends StatelessWidget {
           ],
         ),
       ),
+        ),
       ),
     );
   }

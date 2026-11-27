@@ -18,7 +18,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'tasks_flutter.db');
     _db = await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE schedules (
@@ -32,6 +32,7 @@ class AppDatabase {
             raw_text TEXT,
             confidence REAL,
             priority INTEGER,
+            completed INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER
           )
         ''');
@@ -57,6 +58,11 @@ class AppDatabase {
           await db.execute(
               'CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)');
         }
+        if (oldV < 3) {
+          // 日程增加「已完成」标记
+          await db.execute(
+              'ALTER TABLE schedules ADD COLUMN completed INTEGER NOT NULL DEFAULT 0');
+        }
       },
     );
     return _db!;
@@ -79,6 +85,16 @@ class AppDatabase {
   Future<void> deleteSchedule(String id) async {
     final d = await db;
     await d.delete('schedules', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> updateScheduleCompleted(String id, bool completed) async {
+    final d = await db;
+    await d.update(
+      'schedules',
+      {'completed': completed ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 
   // ── LLM 渠道 ──

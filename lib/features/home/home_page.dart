@@ -12,18 +12,29 @@ import '../settings/settings_page.dart';
 import 'widgets/schedule_card.dart';
 import '../../core/theme/app_theme.dart';
 
-/// 主页：时间线（错峰入场动画 + 平滑转场）
-class HomePage extends StatelessWidget {
+/// 主页：时间线（按天分组、新→旧排序；错峰入场动画 + 平滑转场）
+class HomePage extends StatefulWidget {
   final ScheduleRepository repository;
   final ChannelRepository channelRepository;
   final NotificationPipeline? pipeline;
-  final GlobalKey _fabKey = GlobalKey();
   HomePage({
     super.key,
     required this.repository,
     required this.channelRepository,
     this.pipeline,
   });
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  final GlobalKey _fabKey = GlobalKey();
+  bool _sheetOpen = false;
+
+  ScheduleRepository get repository => widget.repository;
+  ChannelRepository get channelRepository => widget.channelRepository;
+  NotificationPipeline? get pipeline => widget.pipeline;
 
   @override
   Widget build(BuildContext context) {
@@ -53,26 +64,8 @@ class HomePage extends StatelessWidget {
                   else
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(20, 4, 20, 120),
-                      sliver: SliverList.builder(
-                        itemCount: items.length,
-                        itemBuilder: (context, i) {
-                          final item = items[i];
-                          return FadeSlideIn(
-                            delay: Duration(milliseconds: 60 + i * 55),
-                            child: ScheduleCard(
-                              item: item,
-                              onTap: () => Navigator.of(context).push(
-                                GlassPageRoute(page: DetailPage(item: item)),
-                              ),
-                              onCopy: () => Clipboard.setData(
-                                ClipboardData(text: item.rawText),
-                              ),
-                              onDelete: () {
-                                repository.remove(item.id);
-                              },
-                            ),
-                          );
-                        },
+                      sliver: SliverList(
+                        delegate: SliverChildListDelegate(_buildGroups(context, items)),
                       ),
                     ),
                 ],
@@ -80,9 +73,85 @@ class HomePage extends StatelessWidget {
             },
           ),
         ),
-        floatingActionButton: _glassFab(context),
+        // 输入面板展开期间隐藏新建按钮（面板就是从它长出来的）
+        floatingActionButton:
+            _sheetOpen ? null : _glassFab(context),
       ),
     );
+  }
+
+  /// 按天分组、组内按时间新→旧，天与天之间插入日期分隔
+  List<Widget> _buildGroups(BuildContext context, List<dynamic> rawItems) {
+    final items = rawItems.cast<ScheduleItem>();
+    DateTime keyOf(ScheduleItem it) {
+      final t = it.startTime ?? it.createdAt;
+      return DateTime(t.year, t.month, t.day);
+    }
+
+    final groups = <DateTime, List<ScheduleItem>>{};
+    for (final it in items) {
+      groups.putIfAbsent(keyOf(it), () => []).add(it);
+    }
+    final days = groups.keys.toList()
+      ..sort((a, b) => b.compareTo(a)); // 新日期在上
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final tomorrow = today.add(const Duration(days: 1));
+
+    final children = <Widget>[];
+    var index = 0;
+    for (final day in days) {
+      final list = groups[day]!
+        ..sort((a, b) {
+          final ta = a.startTime ?? a.createdAt;
+          final tb = b.startTime ?? b.createdAt;
+          return tb.compareTo(ta); // 新→旧
+        });
+      final label = day == today
+          ? '今天'
+          : day == tomorrow
+              ? '明天'
+              : DateFormat('M月d日 EEEE').format(day);
+      children.add(Padding(
+        padding: EdgeInsets.fromLTRB(6, index == 0 ? 6 : 26, 6, 12),
+        child: Row(
+          children: [
+            Text(label,
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: context.fg(0.65))),
+            SizedBox(width: 8),
+            Text('${list.length} 项',
+                style: TextStyle(
+                    fontSize: 12, color: context.fg(0.45))),
+          ],
+        ),
+      ));
+      for (final item in list) {
+        children.add(FadeSlideIn(
+          delay: Duration(milliseconds: 60 + (index * 45).clamp(0, 400)),
+          child: ScheduleCard(
+            item: item,
+            onTap: () => Navigator.of(context).push(
+              GlassPageRoute(page: DetailPage(item: item)),
+            ),
+            onCopy: () => Clipboard.setData(
+              ClipboardData(text: item.rawText),
+            ),
+            onDelete: () {
+              repository.remove(item.id);
+            },
+            onToggleDone: () {
+              repository.setCompleted(item.id, !item.completed);
+            },
+          ),
+        ));
+        index++;
+      }
+    }
+    return children;
   }
 
   Widget _buildHeader(BuildContext context, int count) {
@@ -187,6 +256,7 @@ class HomePage extends StatelessWidget {
     if (ro is RenderBox && ro.hasSize) {
       origin = ro.localToGlobal(Offset.zero) & ro.size;
     }
+    setState(() => _sheetOpen = true);
     showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -225,7 +295,9 @@ class HomePage extends StatelessWidget {
           },
         );
       },
-    );
+    ).then((_) {
+      if (mounted) setState(() => _sheetOpen = false);
+    });
   }
 
   Widget _glassFab(BuildContext context) {
@@ -281,11 +353,25 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return GlassCard(
-      radius: 26,
-      blur: 26,
-      tint: 0.24,
+    // 不透明卡片样式
+    return Container(
       padding: EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: context.isDark ? const Color(0xFF1C2440) : Colors.white,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(
+            color: context.isDark
+                ? Colors.white.withOpacity(0.12)
+                : AppTheme.ink.withOpacity(0.10)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black
+                .withOpacity(context.isDark ? 0.42 : 0.18),
+            blurRadius: 24,
+            offset: Offset(0, 10),
+          ),
+        ],
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -327,18 +413,21 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
           SizedBox(height: 14),
           Align(
             alignment: Alignment.centerRight,
-            child: GlassCard(
-              radius: 14,
-              tint: 0.3,
-              blur: 12,
-              padding: EdgeInsets.symmetric(
-                  horizontal: 20, vertical: 10),
+            child: GestureDetector(
               onTap: _submit,
-              child: Text('分析并添加',
-                  style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: context.fg(1))),
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                    horizontal: 20, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Color(0xFF0A84FF),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text('分析并添加',
+                    style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white)),
+              ),
             ),
           ),
         ],

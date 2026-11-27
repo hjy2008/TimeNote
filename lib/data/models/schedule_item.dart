@@ -19,6 +19,9 @@ class ScheduleItem {
   final SchedulePriority priority;
   final DateTime createdAt;
 
+  /// 是否已标记完成（列表页左滑/右滑切换）
+  final bool completed;
+
   const ScheduleItem({
     required this.id,
     required this.title,
@@ -31,6 +34,7 @@ class ScheduleItem {
     required this.confidence,
     this.priority = SchedulePriority.medium,
     required this.createdAt,
+    this.completed = false,
   });
 
   /// 是否已过期
@@ -58,6 +62,7 @@ class ScheduleItem {
         'raw_text': rawText,
         'confidence': confidence,
         'priority': priority.index,
+        'completed': completed ? 1 : 0,
         'created_at': createdAt.millisecondsSinceEpoch,
       };
 
@@ -76,10 +81,11 @@ class ScheduleItem {
         rawText: m['raw_text'] as String? ?? '',
         confidence: (m['confidence'] as num?)?.toDouble() ?? 0.0,
         priority: SchedulePriority.values[(m['priority'] as int?) ?? 1],
+        completed: (m['completed'] as int?) == 1,
         createdAt: DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int),
       );
 
-  ScheduleItem copyWith({String? id}) => ScheduleItem(
+  ScheduleItem copyWith({String? id, bool? completed}) => ScheduleItem(
         id: id ?? this.id,
         title: title,
         startTime: startTime,
@@ -90,6 +96,7 @@ class ScheduleItem {
         rawText: rawText,
         confidence: confidence,
         priority: priority,
+        completed: completed ?? this.completed,
         createdAt: createdAt,
       );
 

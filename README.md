@@ -210,12 +210,16 @@ python tools/verify_onnx.py        # 独立验证
 
 ## 8.5 更新日志（近期 git 变更）
 
-- **UI 简化**：完全移除液态玻璃效果（`LiquidGlass` 组件、`BackdropFilter` 模糊、离屏背景折射、`shaders/*.frag` 着色器与 `LiquidGlassShader` 预加载全部删除）；全 App 统一使用 `GlassCard` 卡片样式（半透明填充 + 细描边 + 轻投影）。
-- **长按菜单重做**：改为干净卡片菜单（图标 + 文案 + 分隔线 + 划过高亮），去掉深色半透明模糊面板。
-- **AI 输入生长动画**：输入面板通过 `showGeneralDialog` + 自定义 `_GrowClipper` 从右下角新建按钮的矩形生长出来，关闭时反向收回。
+- **完全移除液态玻璃**：删除 `LiquidGlass` 组件、`BackdropFilter` 模糊、离屏背景折射、`shaders/*.frag` 着色器与 `LiquidGlassShader` 预加载；全 App 统一使用 `GlassCard` 卡片样式。
+- **AI 输入面板生长动画 + 按钮联动**：面板从右下角新建按钮矩形长出；展开期间按钮自动隐藏，关闭时按钮回归。
+- **滑动操作**：列表卡片左滑标记完成（划线置灰）、右滑删除，动作带触觉反馈；设置 → 滑动操作可对调方向（`swipe_swap` 持久化）。
+- **时间线重排**：日程按天分组、组内按时间新→旧（由上到下），不同天之间显示「今天 / 明天 / M月d日」分隔与当日数量。
+- **手工添加面板不透明化**：AI 输入面板改为实色卡片（浅色白 / 深色墨蓝），「分析并添加」按钮改为实色强调色。
+- **关于页瘦身**：移除「判定逻辑」条目。
+- **数据层**：`schedules` 表新增 `completed` 列（DB v3 自动迁移）；`ScheduleRepository.setCompleted`。
+- **长按菜单重做**：干净卡片菜单（图标 + 文案 + 分隔线 + 划过高亮），去掉深色半透明模糊面板。
 - **日志清空**：日志页新增「清空」按钮（带确认），`ActivityLog.clear()` 清空记录与统计计数。
 - **主题切换**：设置 → 外观 → 浅色 / 深色 / 跟随系统；`AppSettings.themeMode` SQLite 持久化，`TasksApp` 监听即时生效。
-- **设置持久化**：`app_settings.dart`（`long_press_menu_persist` / `theme_mode`）。
 - **性能优化（前序）**：`RepaintBoundary` 隔离、自适应深浅色主题、长按菜单两种结算模式、通知离屏积压队列等。
 
 ---

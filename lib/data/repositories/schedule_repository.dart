@@ -41,4 +41,10 @@ class ScheduleRepository extends ChangeNotifier {
     await _db.deleteSchedule(id);
     await load();
   }
+
+  /// 标记 / 取消完成
+  Future<void> setCompleted(String id, bool completed) async {
+    await _db.updateScheduleCompleted(id, completed);
+    await load();
+  }
 }

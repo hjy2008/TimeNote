@@ -62,7 +62,9 @@ class _SettingsPageState extends State<SettingsPage> {
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 165), child: _longPressSection()),
               SizedBox(height: 18),
-              FadeSlideIn(delay: Duration(milliseconds: 178), child: _themeSection()),
+              FadeSlideIn(delay: Duration(milliseconds: 178), child: _swipeSection()),
+              SizedBox(height: 18),
+              FadeSlideIn(delay: Duration(milliseconds: 190), child: _themeSection()),
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 190), child: _logSection()),
               SizedBox(height: 18),
@@ -280,6 +282,53 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       );
 
+  /// 列表滑动方向：默认 左滑完成 / 右滑删除，可对调
+  Widget _swipeSection() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('滑动操作'),
+          ListenableBuilder(
+            listenable: AppSettings.instance,
+            builder: (context, _) {
+              final swap = AppSettings.instance.swipeSwap;
+              return GlassCard(
+                radius: 22,
+                padding: EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('列表滑动方向',
+                        style: TextStyle(fontSize: 15, color: context.fg(1))),
+                    SizedBox(height: 6),
+                    Text(
+                      swap
+                          ? '当前：左滑删除 · 右滑标记完成'
+                          : '当前：左滑标记完成 · 右滑删除',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.5,
+                          color: context.fg(0.6)),
+                    ),
+                    SizedBox(height: 14),
+                    Row(
+                      children: [
+                        _choice(!swap, '默认方向', () {
+                          AppSettings.instance.setSwipeSwap(false);
+                        }),
+                        SizedBox(width: 10),
+                        _choice(swap, '对调方向', () {
+                          AppSettings.instance.setSwipeSwap(true);
+                        }),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      );
+
   /// 外观：浅色 / 深色 / 跟随系统（持久化，切换即时生效）
   Widget _themeSection() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -484,7 +533,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 _kv('本地分类模型', 'structbert-tiny (ONNX)'),
                 _kv('模型体积', '33.5 MB'),
                 _kv('单条推理延迟', '约 6 ms (CPU)'),
-                _kv('判定逻辑', '复刻 sce.py · 阈值 0.7'),
                 _kv('版本', '0.1.0'),
               ],
             ),
