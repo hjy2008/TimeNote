@@ -536,10 +536,11 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                _kv('应用名称', '时笺'),
                 _kv('本地分类模型', 'structbert-tiny (ONNX)'),
                 _kv('模型体积', '33.5 MB'),
                 _kv('单条推理延迟', '约 6 ms (CPU)'),
-                _kv('版本', '0.1.0'),
+                _kv('版本', '2.1.0'),
               ],
             ),
           ),

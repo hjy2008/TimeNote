@@ -25,7 +25,7 @@ class TasksApp extends StatelessWidget {
       listenable: AppSettings.instance,
       builder: (context, _) {
         return MaterialApp(
-          title: '日程',
+          title: '时笺',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),

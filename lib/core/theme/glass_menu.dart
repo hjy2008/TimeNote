@@ -65,10 +65,15 @@ class GlassMenu {
     }
 
     _entry = OverlayEntry(
-      builder: (_) => _GlassMenu(
-        rect: Rect.fromLTWH(x, y, width, totalH),
-        items: items,
-        below: below,
+      // Overlay 不在 Scaffold/Material 子树里，需补透明 Material 提供正常
+      // DefaultTextStyle，否则菜单文字会带 MaterialApp 的黄色双下划线 fallback。
+      builder: (_) => Material(
+        type: MaterialType.transparency,
+        child: _GlassMenu(
+          rect: Rect.fromLTWH(x, y, width, totalH),
+          items: items,
+          below: below,
+        ),
       ),
     );
     overlay.insert(_entry!);

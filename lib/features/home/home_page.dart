@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -19,11 +21,16 @@ class HomePage extends StatefulWidget {
   final ScheduleRepository repository;
   final ChannelRepository channelRepository;
   final NotificationPipeline? pipeline;
+
+  /// 手动输入的分析入口（默认为 pipeline.handleManual；测试可注入以便稳定
+  /// 观察 加载 / 成功 / 失败 三种按钮状态）
+  final Future<ScheduleItem?> Function(String text)? manualAnalyzer;
   HomePage({
     super.key,
     required this.repository,
     required this.channelRepository,
     this.pipeline,
+    this.manualAnalyzer,
   });
 
   @override
@@ -33,6 +40,10 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final GlobalKey _fabKey = GlobalKey();
   bool _sheetOpen = false;
+
+  /// 右下角按钮状态：空闲 / 分析中 / 成功 / 失败
+  _ManualState _manualState = _ManualState.idle;
+  int _manualRun = 0;
 
   /// 完成状态过滤：all / undone / done
   String _filter = 'all';
@@ -275,7 +286,7 @@ class _HomePageState extends State<HomePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('日程',
+                Text('时笺',
                     style: TextStyle(
                         fontSize: 34,
                         fontWeight: FontWeight.w700,
@@ -367,13 +378,19 @@ class _HomePageState extends State<HomePage> {
       origin = ro.localToGlobal(Offset.zero) & ro.size;
     }
     setState(() => _sheetOpen = true);
-    showGeneralDialog<void>(
+    showGeneralDialog<String>(
       context: context,
       barrierDismissible: true,
       barrierLabel: '关闭输入面板',
       barrierColor: Colors.black54,
       transitionDuration: const Duration(milliseconds: 420),
-      pageBuilder: (_, __, ___) => _ManualInputSheet(pipeline: pipeline),
+      // 自定义浮层没有 Scaffold/Material 祖先：MaterialApp 会给无 Material 的
+      // 文本套上「黄色双下划线」的 fallback 样式（_errorTextStyle），
+      // 这里补一个透明 Material 提供正常的 DefaultTextStyle。
+      pageBuilder: (_, __, ___) => const Material(
+        type: MaterialType.transparency,
+        child: _ManualInputSheet(),
+      ),
       transitionBuilder: (context, animation, secondaryAnimation, child) {
         // 弹簧手感：生长时轻微过冲（easeOutBack），收起时快速收回
         final curved = CurvedAnimation(
@@ -407,29 +424,108 @@ class _HomePageState extends State<HomePage> {
           },
         );
       },
-    ).then((_) {
-      if (mounted) setState(() => _sheetOpen = false);
+    ).then((result) {
+      if (!mounted) return;
+      setState(() => _sheetOpen = false);
+      if (result is String && result.isNotEmpty) _analyzeManual(result);
     });
   }
 
+  /// 手动分析：驱动右下角按钮「转圈 → 绿勾 / 红叹号 → 恢复」
+  Future<void> _analyzeManual(String text) async {
+    final run = ++_manualRun;
+    setState(() => _manualState = _ManualState.loading);
+
+    ScheduleItem? item;
+    try {
+      final analyzer = widget.manualAnalyzer;
+      item = analyzer != null
+          ? await analyzer(text)
+          : await pipeline?.handleManual(text);
+    } catch (_) {
+      item = null;
+    }
+    if (!mounted || run != _manualRun) return;
+
+    final ok = item != null;
+    setState(() =>
+        _manualState = ok ? _ManualState.success : _ManualState.failed);
+
+    final messenger = ScaffoldMessenger.of(context);
+    if (ok) {
+      HapticFeedback.mediumImpact();
+      messenger.showSnackBar(
+        SnackBar(content: Text('已添加日程：${item.title}')),
+      );
+    } else {
+      HapticFeedback.heavyImpact();
+      messenger.showSnackBar(SnackBar(
+        content: Text(pipeline == null
+            ? '分析管线尚未就绪，请稍后再试'
+            : '分析失败：未识别出日程，可检查 设置 → 大模型渠道'),
+      ));
+    }
+
+    // 结果图标停留一会儿，再恢复成新建图标
+    await Future<void>.delayed(const Duration(milliseconds: 1600));
+    if (!mounted || run != _manualRun) return;
+    setState(() => _manualState = _ManualState.idle);
+  }
+
   Widget _glassFab(BuildContext context) {
-    // 主界面右下角：新建入口（卡片样式），AI 输入面板从它长出
+    // 主界面右下角：新建入口（卡片样式），AI 输入面板从它长出；
+    // 手动分析期间原地变成加载圈，结束后短暂显示 成功绿勾 / 失败红叹号。
+    final state = _manualState;
     return GlassCard(
       key: _fabKey,
       radius: 22,
       blur: 18,
       tint: 0.22,
       padding: EdgeInsets.all(16),
-      onTap: () => _showInputSheet(context),
-      child: Icon(Icons.edit_note_rounded, color: context.fg(1), size: 24),
+      onTap: state == _ManualState.loading
+          ? null
+          : () => _showInputSheet(context),
+      child: SizedBox(
+        width: 24,
+        height: 24,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          switchInCurve: Curves.easeOut,
+          switchOutCurve: Curves.easeIn,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.7, end: 1).animate(animation),
+              child: child,
+            ),
+          ),
+          child: switch (state) {
+            _ManualState.loading =>
+              const _FabSpinner(key: ValueKey('fab-loading')),
+            _ManualState.success => const _PopIcon(
+                key: ValueKey('fab-success'),
+                icon: Icons.check_rounded,
+                color: Color(0xFF34C759),
+              ),
+            _ManualState.failed => const _ShakeIcon(
+                key: ValueKey('fab-failed'),
+                icon: Icons.priority_high_rounded,
+                color: Color(0xFFFF3B30),
+              ),
+            _ManualState.idle => Icon(Icons.edit_note_rounded,
+                key: ValueKey('fab-idle'),
+                color: context.fg(1),
+                size: 24),
+          },
+        ),
+      ),
     );
   }
 }
 
-/// 手动输入消息 → 走同一条「关键词 → 本地模型 → AI 提取」管线
+/// 手动输入消息：只负责收集文本，分析由主页执行并驱动右下角按钮状态
 class _ManualInputSheet extends StatefulWidget {
-  final NotificationPipeline? pipeline;
-  _ManualInputSheet({this.pipeline});
+  const _ManualInputSheet({super.key});
 
   @override
   State<_ManualInputSheet> createState() => _ManualInputSheetState();
@@ -447,20 +543,8 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
   void _submit() {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
-    final pipeline = widget.pipeline;
-    final messenger = ScaffoldMessenger.of(context);
-    if (pipeline == null) {
-      Navigator.of(context).pop();
-      messenger.showSnackBar(
-        SnackBar(content: Text('分析管线尚未就绪，请稍后再试')),
-      );
-      return;
-    }
-    pipeline.handleManual(text);
-    Navigator.of(context).pop();
-    messenger.showSnackBar(
-      SnackBar(content: Text('已提交分析，判定与结果见 设置 → 日志')),
-    );
+    // 只收集文本；主页拿到后执行分析，并驱动右下角按钮的加载/结果动画
+    Navigator.of(context).pop(text);
   }
 
   @override
@@ -588,3 +672,68 @@ class _GrowClipper extends CustomClipper<Path> {
 /// 全局面板 Key：供裁剪器把按钮全局坐标换算到面板局部坐标。
 /// （同一时刻只有一个输入面板，安全复用）
 final GlobalKey _panelKey = GlobalKey();
+
+/// 右下角按钮状态：空闲 / 分析中 / 成功 / 失败
+enum _ManualState { idle, loading, success, failed }
+
+/// 分析中：转圈加载
+class _FabSpinner extends StatelessWidget {
+  const _FabSpinner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SizedBox(
+        width: 22,
+        height: 22,
+        child: CircularProgressIndicator(
+          strokeWidth: 2.4,
+          valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF0A84FF)),
+        ),
+      ),
+    );
+  }
+}
+
+/// 成功：弹性放大落定的图标（打勾）
+class _PopIcon extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  const _PopIcon({super.key, required this.icon, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0.35, end: 1),
+      duration: const Duration(milliseconds: 560),
+      curve: Curves.elasticOut,
+      builder: (context, v, child) => Transform.scale(scale: v, child: child),
+      child: Icon(icon, color: color, size: 24),
+    );
+  }
+}
+
+/// 失败：放大同时左右轻抖的图标（叹号）
+class _ShakeIcon extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  const _ShakeIcon({super.key, required this.icon, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 620),
+      curve: Curves.easeOutCubic,
+      builder: (context, v, child) {
+        final scale = 0.45 + 0.55 * Curves.easeOutBack.transform(v);
+        final dx = math.sin(v * math.pi * 4) * 3.2 * (1 - v);
+        return Transform.translate(
+          offset: Offset(dx, 0),
+          child: Transform.scale(scale: scale, child: child),
+        );
+      },
+      child: Icon(icon, color: color, size: 24),
+    );
+  }
+}

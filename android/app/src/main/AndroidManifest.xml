@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:label="日程"
+        android:label="时笺"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
 
@@ -31,7 +31,7 @@
         <!-- 通知监听服务：用户需在系统设置里手动授予「通知使用权」 -->
         <service
             android:name=".ScheduleNotificationListener"
-            android:label="日程通知监听"
+            android:label="时笺通知监听"
             android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>

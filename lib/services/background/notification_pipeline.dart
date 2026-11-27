@@ -70,10 +70,11 @@ class NotificationPipeline {
     }
   }
 
-  /// 手动输入：跳过本地模型置信度判定，直接交给 LLM 提取
-  Future<void> handleManual(String text) async {
+  /// 手动输入：跳过本地模型置信度判定，直接交给 LLM 提取。
+  /// 返回抽取到的日程；null 表示失败（供 UI 做成功/失败反馈）。
+  Future<ScheduleItem?> handleManual(String text) async {
     final t = text.trim();
-    if (t.isEmpty) return;
+    if (t.isEmpty) return null;
     final notif = RawNotification(
       id: 'manual_${DateTime.now().microsecondsSinceEpoch}',
       packageName: 'manual',
@@ -91,6 +92,7 @@ class NotificationPipeline {
     } else {
       _emit(PipelineEvent(PipelineStage.failed, notif));
     }
+    return item;
   }
 
   void _emit(PipelineEvent e) {
