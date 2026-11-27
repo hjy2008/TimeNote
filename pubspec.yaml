@@ -43,6 +43,3 @@ flutter:
   assets:
     - assets/models/structbert_zeroshot.onnx
     - assets/models/vocab.txt
-  shaders:
-    - shaders/liquid_glass.frag
-    - shaders/glass_refraction.frag

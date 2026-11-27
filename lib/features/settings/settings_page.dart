@@ -77,7 +77,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _topBar() => Row(
         children: [
           // 设置界面左上角：返回按钮，保留液态玻璃动效
-          LiquidGlass(
+          GlassCard(
             radius: 18,
             blur: 14,
             padding: EdgeInsets.all(9),

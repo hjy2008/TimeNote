@@ -12,11 +12,12 @@ import '../settings/settings_page.dart';
 import 'widgets/schedule_card.dart';
 import '../../core/theme/app_theme.dart';
 
-/// 主页：液态玻璃时间线（错峰入场动画 + 平滑转场）
+/// 主页：时间线（错峰入场动画 + 平滑转场）
 class HomePage extends StatelessWidget {
   final ScheduleRepository repository;
   final ChannelRepository channelRepository;
   final NotificationPipeline? pipeline;
+  final GlobalKey _fabKey = GlobalKey();
   HomePage({
     super.key,
     required this.repository,
@@ -109,7 +110,7 @@ class HomePage extends StatelessWidget {
             ),
           ),
           // 主界面右上角：保留液态玻璃（含按压挤压/回弹动效）
-          LiquidGlass(
+          GlassCard(
             radius: 20,
             blur: 16,
             padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -126,7 +127,7 @@ class HomePage extends StatelessWidget {
           ),
           SizedBox(width: 10),
           // 主界面右上角：设置入口，保留液态玻璃动效
-          LiquidGlass(
+          GlassCard(
             radius: 20,
             blur: 16,
             padding: EdgeInsets.all(10),
@@ -180,16 +181,57 @@ class HomePage extends StatelessWidget {
   }
 
   void _showInputSheet(BuildContext context) {
-    showDialog<void>(
+    // 捕获新建按钮的全局矩形：面板从它「长出来」
+    Rect origin = Rect.zero;
+    final ro = _fabKey.currentContext?.findRenderObject();
+    if (ro is RenderBox && ro.hasSize) {
+      origin = ro.localToGlobal(Offset.zero) & ro.size;
+    }
+    showGeneralDialog<void>(
       context: context,
+      barrierDismissible: true,
+      barrierLabel: '关闭输入面板',
       barrierColor: Colors.black54,
-      builder: (_) => _ManualInputSheet(pipeline: pipeline),
+      transitionDuration: const Duration(milliseconds: 420),
+      pageBuilder: (_, __, ___) => _ManualInputSheet(pipeline: pipeline),
+      transitionBuilder: (context, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return AnimatedBuilder(
+          animation: curved,
+          builder: (context, _) {
+            final t = curved.value.clamp(0.0, 1.0);
+            final insets = MediaQuery.of(context).viewInsets.bottom;
+            return Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, insets + 28),
+                child: ClipPath(
+                  key: _panelKey,
+                  clipper: _GrowClipper(t: t, origin: origin),
+                  child: Opacity(
+                    opacity: Curves.easeIn.transform(t),
+                    child: Transform.scale(
+                      scale: 0.94 + 0.06 * t,
+                      child: child,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
   Widget _glassFab(BuildContext context) {
-    // 主界面右下角：新建悬浮按钮，保留液态玻璃动效
-    return LiquidGlass(
+    // 主界面右下角：新建入口（卡片样式），AI 输入面板从它长出
+    return GlassCard(
+      key: _fabKey,
       radius: 22,
       blur: 18,
       tint: 0.22,
@@ -239,75 +281,109 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, bottom + 28),
-        child: GlassCard(
-          radius: 26,
-          blur: 26,
-          tint: 0.24,
-          padding: EdgeInsets.all(18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return GlassCard(
+      radius: 26,
+      blur: 26,
+      tint: 0.24,
+      padding: EdgeInsets.all(18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Icon(Icons.auto_awesome_rounded,
-                      size: 20, color: Color(0xFF0A84FF)),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text('输入消息 · AI 添加日程',
-                        style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: context.fg(1))),
-                  ),
-                  GestureDetector(
-                    onTap: () => Navigator.of(context).pop(),
-                    child: Icon(Icons.close_rounded,
-                        size: 20, color: context.fg(0.70)),
-                  ),
-                ],
+              Icon(Icons.auto_awesome_rounded,
+                  size: 20, color: Color(0xFF0A84FF)),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text('输入消息 · AI 添加日程',
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: context.fg(1))),
               ),
-              SizedBox(height: 14),
-              TextField(
-                controller: _controller,
-                autofocus: true,
-                minLines: 3,
-                maxLines: 5,
-                style: TextStyle(color: context.fg(1), fontSize: 15),
-                cursorColor: Color(0xFF0A84FF),
-                decoration: InputDecoration(
-                  hintText: '例如：明天下午 3 点在会议室评审，记得带电脑',
-                  hintStyle: TextStyle(color: context.fg(0.38), fontSize: 14),
-                  border: InputBorder.none,
-                  isDense: true,
-                ),
-              ),
-              SizedBox(height: 14),
-              Align(
-                alignment: Alignment.centerRight,
-                child: GlassCard(
-                  radius: 14,
-                  tint: 0.3,
-                  blur: 12,
-                  padding: EdgeInsets.symmetric(
-                      horizontal: 20, vertical: 10),
-                  onTap: _submit,
-                  child: Text('分析并添加',
-                      style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: context.fg(1))),
-                ),
+              GestureDetector(
+                onTap: () => Navigator.of(context).pop(),
+                child: Icon(Icons.close_rounded,
+                    size: 20, color: context.fg(0.70)),
               ),
             ],
           ),
-        ),
+          SizedBox(height: 14),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            minLines: 3,
+            maxLines: 5,
+            style: TextStyle(color: context.fg(1), fontSize: 15),
+            cursorColor: Color(0xFF0A84FF),
+            decoration: InputDecoration(
+              hintText: '例如：明天下午 3 点在会议室评审，记得带电脑',
+              hintStyle: TextStyle(color: context.fg(0.38), fontSize: 14),
+              border: InputBorder.none,
+              isDense: true,
+            ),
+          ),
+          SizedBox(height: 14),
+          Align(
+            alignment: Alignment.centerRight,
+            child: GlassCard(
+              radius: 14,
+              tint: 0.3,
+              blur: 12,
+              padding: EdgeInsets.symmetric(
+                  horizontal: 20, vertical: 10),
+              onTap: _submit,
+              child: Text('分析并添加',
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: context.fg(1))),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
+
+/// 「生长」转场裁剪：裁剪区域从新建按钮的矩形（面板局部坐标）
+/// 插值生长到整个面板，圆角随之放大——面板像从按钮里长出来一样。
+class _GrowClipper extends CustomClipper<Path> {
+  final double t; // 0..1 生长进度
+  final Rect origin; // 新建按钮的全局矩形（零矩形时退化为面板中心小点）
+
+  _GrowClipper({required this.t, required this.origin});
+
+  @override
+  Path getClip(Size size) {
+    Rect start;
+    final ro = _panelBox();
+    if (origin != Rect.zero && ro != null) {
+      final c = ro.globalToLocal(origin.center);
+      start = Rect.fromCenter(
+          center: c, width: origin.width, height: origin.height);
+    } else {
+      start = Rect.fromCenter(
+          center: size.center(Offset.zero), width: 12, height: 12);
+    }
+    final end = Offset.zero & size;
+    final rect = Rect.lerp(start, end, t)!;
+    final radius = 22.0 + 6.0 * t;
+    return Path()
+      ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
+  }
+
+  RenderBox? _panelBox() {
+    final ctx = _panelKey.currentContext;
+    final ro = ctx?.findRenderObject();
+    return ro is RenderBox && ro.hasSize ? ro : null;
+  }
+
+  @override
+  bool shouldRepaint(covariant _GrowClipper old) => old.t != t;
+}
+
+/// 全局面板 Key：供裁剪器把按钮全局坐标换算到面板局部坐标。
+/// （同一时刻只有一个输入面板，安全复用）
+final GlobalKey _panelKey = GlobalKey();

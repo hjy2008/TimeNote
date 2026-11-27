@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,17 +23,17 @@ class GlassMenuItem {
   });
 }
 
-/// 长按呼出的液态玻璃上下文菜单。
+/// 长按呼出的上下文菜单（卡片样式）。
 ///
-/// 长按被识别时（手指还没离开）就插入 Overlay：卡片抬升的同时菜单
-/// 以弹簧曲线弹出；手指滑过选项会高亮并给出 selectionClick 触觉刻度；
+/// 长按被识别时（手指还没离开）就插入 Overlay：菜单以轻微回弹弹出；
+/// 手指滑过选项会高亮并给出 selectionClick 触觉刻度；
 /// 抬手时按当前指尖位置结算选中项。
 class GlassMenu {
   GlassMenu._();
 
-  static const double width = 194;
-  static const double pad = 8;
-  static const double itemHeight = 46;
+  static const double width = 208;
+  static const double pad = 6;
+  static const double itemHeight = 44;
 
   static OverlayEntry? _entry;
   static _GlassMenuState? _state;
@@ -194,44 +193,60 @@ class _GlassMenuState extends State<_GlassMenu>
   }
 
   Widget _body() {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: context.fg(0.10),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: context.fg(0.22)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.45),
-                blurRadius: 36,
-                offset: Offset(0, 16),
+    final dark = context.isDark;
+    final surface = dark
+        ? const Color(0xF21C2440)
+        : Colors.white.withOpacity(0.96);
+    final border =
+        dark ? Colors.white.withOpacity(0.12) : AppTheme.ink.withOpacity(0.10);
+    final hoverFill =
+        dark ? Colors.white.withOpacity(0.10) : AppTheme.ink.withOpacity(0.06);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: border, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(dark ? 0.42 : 0.18),
+            blurRadius: 24,
+            offset: Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: GlassMenu.pad),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < widget.items.length; i++) ...[
+              if (i > 0)
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12),
+                  child: Divider(
+                      height: 1,
+                      thickness: 0.7,
+                      color: dark
+                          ? Colors.white.withOpacity(0.10)
+                          : AppTheme.ink.withOpacity(0.08)),
+                ),
+              SizedBox(
+                height: GlassMenu.itemHeight,
+                child: _item(widget.items[i], i, hoverFill),
               ),
             ],
-          ),
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: GlassMenu.pad),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < widget.items.length; i++)
-                  SizedBox(
-                    height: GlassMenu.itemHeight,
-                    child: _item(widget.items[i], i),
-                  ),
-              ],
-            ),
-          ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _item(GlassMenuItem item, int i) {
+  Widget _item(GlassMenuItem item, int i, Color hoverFill) {
     final active = i == _hover;
-    final color = item.destructive ? Color(0xFFFF6B6B) : context.fg(1);
+    final color = item.destructive
+        ? const Color(0xFFFF6B6B)
+        : context.fg(1);
     return GestureDetector(
       // 「松手后保留」模式下点击菜单项触发动作并收起
       onTap: () {
@@ -245,20 +260,19 @@ class _GlassMenuState extends State<_GlassMenu>
         child: AnimatedContainer(
           duration: Duration(milliseconds: 90),
           decoration: BoxDecoration(
-            color:
-                active ? context.fg(0.18) : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
+            color: active ? hoverFill : Colors.transparent,
+            borderRadius: BorderRadius.circular(11),
           ),
           child: Row(
             children: [
               SizedBox(width: 12),
-              Icon(item.icon, size: 18, color: color),
+              Icon(item.icon, size: 17, color: color),
               SizedBox(width: 12),
               Text(
                 item.label,
                 style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  fontSize: 14.5,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
                   color: color,
                 ),
               ),

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'app.dart';
 import 'core/app_settings.dart';
 import 'core/bootstrap.dart';
-import 'core/theme/glass_shader.dart';
 import 'data/repositories/channel_repository.dart';
 import 'data/repositories/schedule_repository.dart';
 
@@ -12,9 +11,6 @@ AppBootstrap? _bootstrap;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // 预加载液态玻璃着色器（失败自动回退到纯边框样式）
-  await LiquidGlassShader.load();
 
   final scheduleRepo = ScheduleRepository();
   final channelRepo = ChannelRepository();

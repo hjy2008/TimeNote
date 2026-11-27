@@ -1,10 +1,10 @@
 # 日程（Tasks）· 通知驱动的智能日程 App
 
-> 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 液态玻璃界面呈现。
+> 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 卡片式界面呈现。
 > 全流程低功耗：最耗电的大模型只在「确实是日程」时被调用，本地判定单条仅约 6ms。
 
 <p align="center">
-  <b>Flutter · 端侧 ONNX 推理 · 多协议自定义大模型渠道 · iOS 26 液态玻璃 UI</b>
+  <b>Flutter · 端侧 ONNX 推理 · 多协议自定义大模型渠道 · 卡片式 UI</b>
 </p>
 
 ---
@@ -17,7 +17,7 @@
    - 逻辑 **100% 复刻 `sce.py`**：对 `[日程, 非日程]` 两个候选做 NLI 零样本分类，取 entailment logit 在 label 维 softmax，阈值 0.7。
    - 单条推理约 **6ms**（aarch64 手机 CPU）。
 4. **Tier3 立即提取**：**一旦判定为日程，立刻**调用大模型抽取「标题 / 时间 / 地点 / 说明 / 优先级」并落库（不是延迟批处理）。
-5. **液态玻璃界面**：iOS 26 Liquid Glass 风格卡片、动态光晕背景、大量平滑过渡动画。
+5. **卡片式界面**：半透明卡片 + 细描边 + 轻投影，深浅色自适应，平滑过渡动画。
 
 ---
 
@@ -36,7 +36,7 @@
       Tier1 关键词过滤        Tier2 端侧 ONNX 零样本         Tier3 大模型提取
       (≈0ms, 规则)          (~6ms, structbert-tiny)      (判定为日程后【立即】执行)
               │                    │                              │
-        命中黑名单 → 丢弃     非日程 → 丢弃            结构化 JSON → SQLite → 液态玻璃 UI
+        命中黑名单 → 丢弃     非日程 → 丢弃            结构化 JSON → SQLite → 卡片式 UI
 ```
 
 | 层级 | 手段 | 成本 | 作用 |
@@ -61,9 +61,11 @@ tasks-flutter/
 │   │   ├── constants.dart                   # 阈值、labels、关键词、模型资源
 │   │   ├── app_config.dart                  # dart-define 注入
 │   │   ├── bootstrap.dart                    # 启动装配：模型+管线+通知订阅
+│   │   ├── app_settings.dart                 # 应用设置（SQLite 持久化：长按菜单 / 主题模式）
 │   │   └── theme/
-│   │       ├── app_theme.dart               # 深色渐变主题
-│   │       ├── liquid_glass.dart            # ★液态玻璃组件 + 动态光晕背景
+│   │       ├── app_theme.dart               # 深浅色自适应主题（晨雾浅色 / 深空深色）
+│   │       ├── liquid_glass.dart            # ★GlassCard 卡片组件 + 静态渐变背景
+│   │       ├── glass_menu.dart              # ★长按上下文菜单（卡片样式）
 │   │       └── animations.dart              # ★页面转场/入场/按压回弹动画
 │   ├── data/
 │   │   ├── models/
@@ -90,7 +92,8 @@ tasks-flutter/
 │       ├── home/widgets/schedule_card.dart  # 日程卡片
 │       ├── detail/detail_page.dart          # 详情
 │       └── settings/
-│           ├── settings_page.dart           # 设置（阈值/权限/渠道入口）
+│           ├── settings_page.dart           # 设置（阈值/权限/渠道/外观/日志）
+│           ├── log_page.dart                # 日志页（处理记录 + 清空）
 │           ├── llm_channels_page.dart       # 渠道列表
 │           └── llm_channel_page.dart        # ★「添加渠道」表单（复刻参考图）
 ├── android/app/src/main/
@@ -115,7 +118,7 @@ tasks-flutter/
 
 | 领域 | 选型 |
 |------|------|
-| UI | Flutter 3.x + 自定义液态玻璃组件 + 纯 Flutter 动画 |
+| UI | Flutter 3.x + 卡片式组件（GlassCard）+ 纯 Flutter 动画 |
 | 通知监听 | Kotlin `NotificationListenerService`（EventChannel → Dart） |
 | 端侧分类 | structbert-tiny → ONNX → `onnxruntime` Dart 插件 |
 | 大模型 | 自定义渠道，支持 **OpenAI / Anthropic / Responses** 三种协议 |
@@ -144,15 +147,14 @@ tasks-flutter/
 
 ---
 
-## 6. 液态玻璃 UI 与动画
+## 6. UI 与动画
 
-- **玻璃质感**：`BackdropFilter` 背景模糊 + 半透明渐变着色 + 高光描边（线性渐变 shader）+ 柔和投影。
-- **自定义着色器（FragmentProgram）**：
-  - `shaders/liquid_glass.frag`：程序化高光（边缘一圈高光 + 左上镜面反射 + 双层焦散流光 + 扫光带 + 波纹 + 颗粒）。
-  - `shaders/glass_refraction.frag`：**真实背景纹理折射**——采样离屏捕获的背景纹理（`sampler2D`），按圆角玻璃 SDF 法线偏移 UV，在边缘产生放大/扭曲的折射，并叠加高光。启用位：`LiquidGlass(refract: true)`（首页卡片/空状态已开启）。
-- **背景离屏采样**：`GlassBackground` 用 `RepaintBoundary` 只捕获「背景层」（渐变+光晕+暗角，不含页面内容），每 350ms 调用 `toImage()` 生成纹理，经 `RefractionScope` 提供给玻璃卡片，`setImageSampler` 传入着色器。
-- **动态背景**：3 团缓慢漂移的模糊光晕 + 暗角，为玻璃提供可折射的色彩。
-- **平滑过渡**：`GlassPageRoute` 页面转场（淡入+上滑+微缩放+纵深）、`FadeSlideIn` 卡片错峰入场、`PressableScale` 按压回弹。
+- **卡片质感（GlassCard）**：半透明填充（深浅色自适应）+ 细描边 + 轻投影；无模糊、无折射、无着色器，渲染开销极低。
+- **背景**：纯静态——深浅色渐变 + 极淡点阵 + 暗角，零动画、零离屏捕获，空闲时 GPU 负载为 0。
+- **长按菜单（GlassMenu）**：干净卡片菜单，图标 + 文案 + 分隔线，划过高亮 + 触觉刻度，轻微回弹弹出；支持「松手保留 / 松手消失」两种模式（设置页可切换）。
+- **AI 输入面板生长动画**：点击右下角新建按钮，输入面板从按钮的矩形**长出**——裁剪区域从按钮矩形插值生长到整个面板（圆角同步放大），内容淡入 + 轻微放大，关闭时反向收回按钮。
+- **平滑过渡**：`GlassPageRoute` 页面转场（淡入+上滑+微缩放+纵深）、`FadeSlideIn` 卡片错峰入场。
+- **主题切换**：设置 → 外观 → 浅色 / 深色 / 跟随系统，SQLite 持久化、即时生效。
 
 ---
 
@@ -199,11 +201,22 @@ python tools/verify_onnx.py        # 独立验证
 ## 8. 已知限制 / 后续
 
 - [ ] `onnxruntime` Dart 插件的张量 API 可能随版本略有差异，首次接入需按版本微调 `zero_shot_classifier.dart` 的 `OrtValueTensor` 调用。
-- [x] 液态玻璃 `FragmentProgram` 着色器（边缘高光 / 镜面 / 流动光带 / 波纹），见 `shaders/liquid_glass.frag` 与 `lib/core/theme/glass_shader.dart`。
-- [x] **真实背景纹理折射**：离屏采样背景（`RepaintBoundary.toImage`）+ `glass_refraction.frag`（法线偏移 UV + `setImageSampler`），见 `lib/core/theme/refraction.dart`。
+- [x] 卡片式 UI（GlassCard）替代液态玻璃：移除 `BackdropFilter`、离屏折射采样与 FragmentProgram 着色器，渲染更轻。
 - [ ] Dart BERT 分词器覆盖常用中英文与标点；如需 100% 覆盖罕见 Unicode，可对照 `test/fixtures` 扩展用例。
-- [ ] 可增加：日程提醒通知、周视图、按 App 配置监听开关、渠道连通性测试按钮。
+- [ ] 可增加：日程提醒通知、周视图、按 App 配置监听开关。
 - [ ] iOS 端需替换通知监听实现（Notification Service Extension / 通知中心不可通用）。
+
+---
+
+## 8.5 更新日志（近期 git 变更）
+
+- **UI 简化**：完全移除液态玻璃效果（`LiquidGlass` 组件、`BackdropFilter` 模糊、离屏背景折射、`shaders/*.frag` 着色器与 `LiquidGlassShader` 预加载全部删除）；全 App 统一使用 `GlassCard` 卡片样式（半透明填充 + 细描边 + 轻投影）。
+- **长按菜单重做**：改为干净卡片菜单（图标 + 文案 + 分隔线 + 划过高亮），去掉深色半透明模糊面板。
+- **AI 输入生长动画**：输入面板通过 `showGeneralDialog` + 自定义 `_GrowClipper` 从右下角新建按钮的矩形生长出来，关闭时反向收回。
+- **日志清空**：日志页新增「清空」按钮（带确认），`ActivityLog.clear()` 清空记录与统计计数。
+- **主题切换**：设置 → 外观 → 浅色 / 深色 / 跟随系统；`AppSettings.themeMode` SQLite 持久化，`TasksApp` 监听即时生效。
+- **设置持久化**：`app_settings.dart`（`long_press_menu_persist` / `theme_mode`）。
+- **性能优化（前序）**：`RepaintBoundary` 隔离、自适应深浅色主题、长按菜单两种结算模式、通知离屏积压队列等。
 
 ---
 
