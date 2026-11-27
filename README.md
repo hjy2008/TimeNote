@@ -90,6 +90,7 @@ tasks-flutter/
 │   └── features/
 │       ├── home/home_page.dart              # 时间线主页（错峰入场动画）
 │       ├── home/widgets/schedule_card.dart  # 日程卡片
+│       ├── home/widgets/swipe_actions.dart  # ★右滑完成 / 左滑删除 手势层
 │       ├── detail/detail_page.dart          # 详情
 │       └── settings/
 │           ├── settings_page.dart           # 设置（阈值/权限/渠道/外观/日志）
@@ -210,6 +211,8 @@ python tools/verify_onnx.py        # 独立验证
 
 ## 8.5 更新日志（近期 git 变更）
 
+- **右滑完成 / 左滑删除**：新增自研 `SwipeActions` 手势层（方向固定，不提供对调）。右滑露出绿色「标记完成 / 取消完成」条，过阈值松手切换完成状态（触觉反馈 + 卡片弹性回弹）；左滑露出红色「删除」条，过阈值松手先滑出淡出、再高度收缩到 0、下方行平滑补位后删除。拖动 1:1 跟手、超过条宽带阻尼、未过阈值回弹；快速轻甩也可触发；点击已展开的行先归位，未展开才进详情。操作条只画在卡片让出的空隙里（避免半透明卡片透出底色）。附带 `test/swipe_actions_test.dart` 手势回归测试。
+- **修复**：`ScheduleCard` 中未被使用的 `_cardRadius` 常量清理。
 - **完全移除液态玻璃**：删除 `LiquidGlass` 组件、`BackdropFilter` 模糊、离屏背景折射、`shaders/*.frag` 着色器与 `LiquidGlassShader` 预加载；全 App 统一使用 `GlassCard` 卡片样式。
 - **AI 输入面板生长动画 + 按钮联动**：面板从右下角新建按钮矩形长出；展开期间按钮自动隐藏，关闭时按钮回归。
 - **左滑删除（Swipe to Delete）**：列表行跟手向左拖动，右侧露出红色「删除」按钮；拖动 ≥80px 松手吸附停住，<80px 弹回原位；拖动过半宽松手直接删除——行向左滑出淡出、高度收缩到 0、下方行平滑上移补位（吸附/补位 300ms easeOut）。反向轻滑可标记完成，完成时卡片弹性回弹；设置 → 滑动操作可对调删除侧（`swipe_swap` 持久化）。
