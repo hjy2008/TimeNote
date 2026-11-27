@@ -4,16 +4,22 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app_settings.dart';
+
 /// 上下文菜单项
 class GlassMenuItem {
   final IconData icon;
   final String label;
   final bool destructive;
 
+  /// 「松手后保留」模式下点击菜单项时触发
+  final VoidCallback? onTap;
+
   const GlassMenuItem({
     required this.icon,
     required this.label,
     this.destructive = false,
+    this.onTap,
   });
 }
 
@@ -73,6 +79,8 @@ class GlassMenu {
 
   /// 抬手结算：选中项（无高亮返回 null），并收起菜单
   static GlassMenuItem? finish(Offset globalPos) {
+    // 「松手后保留」模式：松手不结算也不消失，由点击菜单项触发
+    if (AppSettings.instance.longPressMenuPersist) return null;
     final item = _state?.pick(globalPos);
     dismiss();
     if (item != null) HapticFeedback.lightImpact();
@@ -223,28 +231,38 @@ class _GlassMenuState extends State<_GlassMenu>
   Widget _item(GlassMenuItem item, int i) {
     final active = i == _hover;
     final color = item.destructive ? const Color(0xFFFF6B6B) : Colors.white;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: GlassMenu.pad),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 90),
-        decoration: BoxDecoration(
-          color: active ? Colors.white.withOpacity(0.18) : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            const SizedBox(width: 12),
-            Icon(item.icon, size: 18, color: color),
-            const SizedBox(width: 12),
-            Text(
-              item.label,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                color: color,
+    return GestureDetector(
+      // 「松手后保留」模式下点击菜单项触发动作并收起
+      onTap: () {
+        if (!AppSettings.instance.longPressMenuPersist) return;
+        HapticFeedback.lightImpact();
+        GlassMenu.dismiss();
+        item.onTap?.call();
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: GlassMenu.pad),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 90),
+          decoration: BoxDecoration(
+            color:
+                active ? Colors.white.withOpacity(0.18) : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              Icon(item.icon, size: 18, color: color),
+              const SizedBox(width: 12),
+              Text(
+                item.label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  color: color,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

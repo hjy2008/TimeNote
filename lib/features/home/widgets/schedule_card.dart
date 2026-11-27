@@ -38,10 +38,19 @@ class ScheduleCard extends StatelessWidget {
         : DateFormat('MM月dd日 HH:mm').format(item.startTime!);
 
     // 长按菜单项（用对象身份结算，避免重名标签误判）
-    const openItem = GlassMenuItem(icon: Icons.open_in_new_rounded, label: '查看详情');
-    const copyItem = GlassMenuItem(icon: Icons.copy_all_rounded, label: '复制原文');
-    const deleteItem = GlassMenuItem(
-        icon: Icons.delete_outline_rounded, label: '删除', destructive: true);
+    final openItem = GlassMenuItem(
+        icon: Icons.open_in_new_rounded,
+        label: '查看详情',
+        onTap: () => onTap?.call());
+    final copyItem = GlassMenuItem(
+        icon: Icons.copy_all_rounded,
+        label: '复制原文',
+        onTap: () => onCopy?.call());
+    final deleteItem = GlassMenuItem(
+        icon: Icons.delete_outline_rounded,
+        label: '删除',
+        destructive: true,
+        onTap: () => onDelete?.call());
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
