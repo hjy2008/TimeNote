@@ -1,15 +1,24 @@
 #version 460 core
 #include <flutter/runtime_effect.glsl>
 
-// ── 真实背景折射着色器 ──
-// 采样离屏捕获的背景纹理（uTexture），按圆角玻璃的表面法线偏移 UV，
-// 实现边缘放大/扭曲的「真实折射」效果；再叠加边缘高光与顶部光晕。
+// ── 真实背景折射着色器（Liquid Glass 2.0 光学模型）──
+// 采样离屏捕获的背景纹理（uTexture），用圆角 SDF 的法线场统一驱动
+// 折射、色散与镜面高光；单 pass 完成：
+//   SDF 覆盖率 → SDF 数值梯度法线 → 逆幂(引力透镜)厚度剖面
+//   → 沿法线向内折射采样（iOS 式边缘压缩镜像环）
+//   → R/G/B 三通道独立采样色散
+//   → vibrancy 饱和度 / 有色介质吸收+散射染色
+//   → dot(N,-L) 双瓣法线点光高光（无常亮描边）
+// 参考：QWEA0/Liquid-Glass-Android 的 GlassLensRenderer.LENS_AGSL
 //
 // uniform 浮点槽位（与 Dart setFloat 顺序严格一致）:
-//   0,1  uSize(卡片逻辑尺寸)   2 uRadius
-//   3,4  uOrigin(卡片全局原点) 5,6 uBgOrigin(背景图全局原点)
-//   7,8  uBgSize(背景逻辑尺寸) 9 uRefract(折射强度px)
-//   10,11,12 uTint             13 uTime
+//   0,1  uSize           2 uRadius
+//   3,4  uOrigin         5,6 uBgOrigin      7,8 uBgSize
+//   9    uRefract(已按短边钳)
+//   10,11,12 uTint       13 uTime
+//   14   uBevel(已按短边钳)  15 uFalloff
+//   16   uDispersion     17,18 uLightDir
+//   19   uSaturation     20 uTintStrength
 // sampler0: uTexture(背景纹理)
 
 uniform vec2  uSize;
@@ -20,6 +29,12 @@ uniform vec2  uBgSize;
 uniform float uRefract;
 uniform vec3  uTint;
 uniform float uTime;
+uniform float uBevel;
+uniform float uFalloff;
+uniform float uDispersion;
+uniform vec2  uLightDir;
+uniform float uSaturation;
+uniform float uTintStrength;
 uniform sampler2D uTexture;
 
 out vec4 fragColor;
@@ -29,16 +44,23 @@ float sdRoundBox(vec2 p, vec2 b, float r) {
     return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
+// 视图局部像素 → 背景纹理 UV；钳制到内容区，避免采到透明黑
+vec2 bgUv(vec2 fragPx) {
+    vec2 gp = uOrigin + fragPx;
+    return clamp((gp - uBgOrigin) / max(uBgSize, vec2(1.0)),
+                 vec2(0.0), vec2(1.0));
+}
+
 void main() {
     vec2 frag = FlutterFragCoord().xy;
-    vec2 p    = frag - 0.5 * uSize;
+    vec2 p = frag - 0.5 * uSize;
     vec2 halfSize = 0.5 * uSize;
     vec2 inner = halfSize - vec2(uRadius);
 
     float d = sdRoundBox(p, inner, uRadius);
     float inside = smoothstep(1.5, -1.5, d);
 
-    // SDF 梯度 => 表面法线（边缘处朝外，模拟圆角玻璃的弧面）
+    // ── SDF 数值梯度 → 屏幕空间外法线（折射 / 色散 / 高光共享同一法线场）──
     float e = 1.0;
     float dx = sdRoundBox(p + vec2(e, 0.0), inner, uRadius)
              - sdRoundBox(p - vec2(e, 0.0), inner, uRadius);
@@ -46,29 +68,65 @@ void main() {
              - sdRoundBox(p - vec2(0.0, e), inner, uRadius);
     vec2 nrm = normalize(vec2(dx, dy) + vec2(1e-5));
 
-    // 越靠近边缘折射越强
-    float edgeFactor = 1.0 - smoothstep(0.0, uRadius * 1.25, max(-d, 0.0));
-    vec2 offset = nrm * edgeFactor * uRefract;
+    // ── 厚度剖面：逆幂(引力透镜)衰减，弯折压在最外几像素 ──
+    // t=1 内部平坦，t=0 边缘；slope = ((1+4t)^-p - 5^-p)/(1-5^-p)
+    // p=0 退化为平方斜面 (1-t)^2，弯折沿整条带均匀铺开
+    float t = clamp(-d / max(uBevel, 1.0), 0.0, 1.0);
+    float pf = max(uFalloff, 0.001);
+    float gB = pow(5.0, -pf);
+    float invPow = (pow(1.0 + 4.0 * t, -pf) - gB) / max(1.0 - gB, 0.001);
+    float square = (1.0 - t) * (1.0 - t);
+    float slope = mix(square, invPow, step(0.001, uFalloff));
 
-    // 映射到背景纹理 UV
-    vec2 globalPx = uOrigin + frag + offset;
-    vec2 uv = (globalPx - uBgOrigin) / max(uBgSize, vec2(1.0));
-    uv = clamp(uv, vec2(0.0), vec2(1.0));
+    // ── 折射：取外法线的负方向 = 向内采样（iOS 默认）──
+    vec2 offset = -nrm * (slope * uRefract);
 
-    vec3 bg = texture(uTexture, uv).rgb;
+    // ── 色散：三通道折射率不同，各自采样 ──
+    float disp = uDispersion * slope;
+    vec3 bg = vec3(
+        texture(uTexture, bgUv(frag + offset * (1.0 - disp))).r,
+        texture(uTexture, bgUv(frag + offset)).g,
+        texture(uTexture, bgUv(frag + offset * (1.0 + disp))).b
+    );
 
-    // 高光：边缘一圈 + 左上镜面 + 流动光带
-    float rim = smoothstep(6.0, 0.0, abs(d)) * inside;
-    vec2 uvn = frag / uSize;
-    float spec = pow(clamp(1.0 - distance(uvn, vec2(0.16, 0.10)) / 0.85, 0.0, 1.0), 2.2);
-    float sheen = pow(clamp(sin((uvn.x * 1.15 + uvn.y) * 7.5 - uTime * 1.6) * 0.5 + 0.5, 0.0, 1.0), 6.0);
-    float highlight = rim * 0.55 + spec * 0.22 + sheen * 0.10;
+    // ── vibrancy 饱和度：低饱和多提、高饱和少提、高光保护 ──
+    float lum0 = dot(bg, vec3(0.2126, 0.7152, 0.0722));
+    float satNow = max(bg.r, max(bg.g, bg.b)) - min(bg.r, min(bg.g, bg.b));
+    float room = 1.0 - smoothstep(0.2, 0.85, satNow);
+    float hl = 1.0 - smoothstep(0.75, 0.98, lum0);
+    float amount = 1.0 + (uSaturation - 1.0) * mix(0.3, 1.0, room * hl);
+    vec3 col = clamp(mix(vec3(lum0), bg, max(amount, 0.0)), 0.0, 1.0);
 
-    vec3 col = mix(bg, uTint, 0.10);   // 轻微玻璃染色
-    col += vec3(highlight);            // 叠加高光
-    // 边缘轻微色散彩边
-    col += rim * vec3(0.03, 0.0, 0.05);
+    // ── 本体染色：有色介质「吸收 + 少量散射」（高光之前，属于透射）──
+    float lumT = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 absorbed = col * mix(vec3(1.0), uTint, 0.85);
+    vec3 scattered = uTint * (0.38 * (1.0 - lumT));
+    col = mix(col, clamp(absorbed + scattered, 0.0, 1.0),
+              clamp(uTintStrength, 0.0, 1.0));
 
-    float a = inside;                  // 圆角内不透明，外透明
-    fragColor = vec4(col * a, a);      // premultiplied
+    // ── 镜面高光：dot(N,-L) 两道对称角度瓣（迎光侧 + 背光侧内壁反射）──
+    // 没有与方向无关的常亮项：侧向自然归零，不会留一圈固定描边
+    vec2 L = normalize(uLightDir);
+    float facing = dot(nrm, -L);
+    float lobeF = pow(max(facing, 0.0), 4.5);
+    float lobeB = pow(max(-facing, 0.0), 4.5);
+    float hair = clamp(1.0 - abs(d + 1.0) / 2.0, 0.0, 1.0) * inside;
+    float bandW = clamp(uBevel * 0.3, 2.0, 6.0);
+    float glowIn = clamp((-d - 1.0) / 2.0, 0.0, 1.0);
+    float glow = glowIn *
+        pow(clamp(1.0 - (-d - 3.0) / bandW, 0.0, 1.0), 1.5) * inside;
+    float specular = hair * 0.70 * (lobeF + lobeB) + glow * 0.10 * lobeF;
+
+    // ── 保留极低权重的流动光带 / 扫光 / 颗粒，维持「活」的观感 ──
+    vec2 uvn = frag / max(uSize, vec2(1.0));
+    float c1 = sin((uvn.x * 1.15 + uvn.y) * 7.5 - uTime * 1.6);
+    float sheen = pow(clamp(c1 * 0.5 + 0.5, 0.0, 1.0), 6.0);
+    float sweep = pow(clamp(
+        sin((uvn.x + uvn.y) * 3.0 - uTime * 0.9) * 0.5 + 0.5, 0.0, 1.0), 14.0);
+    float grain = fract(sin(dot(frag, vec2(127.1, 311.7))) * 43758.5453) - 0.5;
+    col += vec3(specular + sheen * 0.045 + sweep * 0.035 + grain * 0.012);
+
+    col = clamp(col, 0.0, 1.0);
+    float a = inside;
+    fragColor = vec4(col * a, a);   // premultiplied
 }

@@ -38,15 +38,22 @@ class LiquidGlassShader {
 }
 
 /// 叠在模糊玻璃层之上的高光着色器层（自带时间动画）
+///
+/// 低功耗：时间量化到 ~30fps + App 后台暂停动画。
 class GlassShaderOverlay extends StatefulWidget {
   final double radius;
   final Color tint;
   final double highlight;
+
+  /// 光线传播方向；取负后指向光源（默认左上 30° 入射）
+  final Offset lightDir;
+
   const GlassShaderOverlay({
     super.key,
     required this.radius,
     this.tint = const Color(0xFF8FB4FF),
     this.highlight = 1.0,
+    this.lightDir = const Offset(0.866, 0.5),
   });
 
   @override
@@ -54,13 +61,14 @@ class GlassShaderOverlay extends StatefulWidget {
 }
 
 class _GlassShaderOverlayState extends State<GlassShaderOverlay>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _controller;
   ui.FragmentShader? _shader;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _shader = LiquidGlassShader.createShader();
     _controller = AnimationController(
       vsync: this,
@@ -69,7 +77,17 @@ class _GlassShaderOverlayState extends State<GlassShaderOverlay>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (!_controller.isAnimating) _controller.repeat();
+    } else if (_controller.isAnimating) {
+      _controller.stop();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
@@ -81,14 +99,17 @@ class _GlassShaderOverlayState extends State<GlassShaderOverlay>
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
+        // 量化到 ~30fps：painter 参数不变则不重绘 GPU
+        final q = (_controller.value * 12.0 * 30).floor() / 30.0;
         return CustomPaint(
           size: Size.infinite,
           painter: _GlassShaderPainter(
             shader: shader,
-            time: _controller.value * 12.0,
+            time: q,
             radius: widget.radius,
             tint: widget.tint,
             highlight: widget.highlight,
+            lightDir: widget.lightDir,
           ),
         );
       },
@@ -102,6 +123,7 @@ class _GlassShaderPainter extends CustomPainter {
   final double radius;
   final Color tint;
   final double highlight;
+  final Offset lightDir;
 
   _GlassShaderPainter({
     required this.shader,
@@ -109,6 +131,7 @@ class _GlassShaderPainter extends CustomPainter {
     required this.radius,
     required this.tint,
     required this.highlight,
+    required this.lightDir,
   });
 
   @override
@@ -119,7 +142,9 @@ class _GlassShaderPainter extends CustomPainter {
     final g = ((argb >> 8) & 0xFF) / 255.0;
     final b = (argb & 0xFF) / 255.0;
 
-    // uniform 顺序: uSize(0,1) uTime(2) uRadius(3) uTint(4,5,6) uHighlight(7)
+    // uniform 顺序:
+    // uSize(0,1) uTime(2) uRadius(3) uTint(4,5,6) uHighlight(7)
+    // uLightDir(8,9)
     shader.setFloat(0, size.width);
     shader.setFloat(1, size.height);
     shader.setFloat(2, time);
@@ -128,6 +153,8 @@ class _GlassShaderPainter extends CustomPainter {
     shader.setFloat(5, g);
     shader.setFloat(6, b);
     shader.setFloat(7, highlight);
+    shader.setFloat(8, lightDir.dx);
+    shader.setFloat(9, lightDir.dy);
 
     final paint = Paint()..shader = shader;
     canvas.drawRect(Offset.zero & size, paint);
@@ -138,5 +165,6 @@ class _GlassShaderPainter extends CustomPainter {
       old.time != time ||
       old.radius != radius ||
       old.tint != tint ||
-      old.highlight != highlight;
+      old.highlight != highlight ||
+      old.lightDir != lightDir;
 }

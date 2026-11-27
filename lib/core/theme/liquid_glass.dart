@@ -158,7 +158,43 @@ class _SpecularBorderPainter extends CustomPainter {
       oldDelegate.radius != radius;
 }
 
+/// 背景高频细节：极淡的点阵 / 细线。
+/// 折射与色散只在高频内容上可见，纯渐变背景看不出边缘压缩环；
+/// 这层几乎不改变观感，但给折射着色器提供了可采样的纹理。
+class _BackdropDetailPainter extends CustomPainter {
+  const _BackdropDetailPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const step = 26.0;
+    final points = <Offset>[];
+    for (double y = 12; y < size.height; y += step) {
+      for (double x = 12; x < size.width; x += step) {
+        points.add(Offset(x, y));
+      }
+    }
+    final dot = Paint()
+      ..color = const Color(0x0DFFFFFF)
+      ..strokeWidth = 2.2
+      ..strokeCap = ui.StrokeCap.round;
+    // 一次 drawPoints，避免上千次 drawCircle
+    canvas.drawPoints(ui.PointMode.points, points, dot);
+    final line = Paint()
+      ..color = const Color(0x08FFFFFF)
+      ..strokeWidth = 0.6;
+    for (double y = 12; y < size.height; y += step * 3) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BackdropDetailPainter old) => false;
+}
+
 /// 动态渐变背景：离屏捕获为纹理供折射采样 + 几团缓慢漂移的模糊光晕 + 暗角
+///
+/// 低功耗：背景动画量化到 ~30fps；App 退到后台时停动画、停离屏捕获
+/// （前台回来自动恢复并补一次快照）；捕获加防重入，避免 GPU 回读叠加。
 class GlassBackground extends StatefulWidget {
   final Widget child;
   const GlassBackground({super.key, required this.child});
@@ -168,30 +204,54 @@ class GlassBackground extends StatefulWidget {
 }
 
 class _GlassBackgroundState extends State<GlassBackground>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _controller;
   final GlobalKey _bgKey = GlobalKey();
   late final ValueNotifier<BackgroundSnapshot> _snapshot;
   Timer? _captureTimer;
+  bool _capturing = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _snapshot = ValueNotifier(const BackgroundSnapshot());
     _controller =
         AnimationController(vsync: this, duration: const Duration(seconds: 18))
           ..repeat();
-    // 周期离屏捕获背景（背景移动缓慢，350ms 足够，避免频繁 GPU 回读）
-    _captureTimer =
-        Timer.periodic(const Duration(milliseconds: 350), (_) => _capture());
+    _startCapture();
     WidgetsBinding.instance.addPostFrameCallback((_) => _capture());
   }
 
+  void _startCapture() {
+    _captureTimer?.cancel();
+    // 背景漂移很慢，500ms 足够；后台由生命周期完全停掉
+    _captureTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (!_capturing) _capture();
+    });
+  }
+
+  void _stopCapture() => _captureTimer?.cancel();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (!_controller.isAnimating) _controller.repeat();
+      _startCapture();
+      _capture();
+    } else {
+      if (_controller.isAnimating) _controller.stop();
+      _stopCapture();
+    }
+  }
+
   Future<void> _capture() async {
+    if (_capturing) return;
     final ctx = _bgKey.currentContext;
     if (ctx == null) return;
     final ro = ctx.findRenderObject();
     if (ro is! RenderRepaintBoundary || !ro.hasSize || ro.size.isEmpty) return;
+    _capturing = true;
     try {
       final origin = ro.localToGlobal(Offset.zero);
       final size = ro.size;
@@ -202,12 +262,15 @@ class _GlassBackgroundState extends State<GlassBackground>
       old?.dispose();
     } catch (_) {
       // 忽略捕获失败（自愈，下个周期重试）
+    } finally {
+      _capturing = false;
     }
   }
 
   @override
   void dispose() {
-    _captureTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _stopCapture();
     _snapshot.value.image?.dispose();
     _snapshot.dispose();
     _controller.dispose();
@@ -268,6 +331,12 @@ class _GlassBackgroundState extends State<GlassBackground>
             color: const Color(0xFF00C2A8),
             opacity: 0.28,
           ),
+          // 高频细节（供折射采样）
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(painter: const _BackdropDetailPainter()),
+            ),
+          ),
           // 暗角
           Positioned.fill(
             child: IgnorePointer(
@@ -298,7 +367,9 @@ class _GlassBackgroundState extends State<GlassBackground>
       child: AnimatedBuilder(
         animation: _controller,
         builder: (context, child) {
-          final t = _controller.value * 2 * math.pi;
+          // 量化到 ~30fps：同一档内 widget 树不变，ImageFiltered 不重新光栅化
+          final q = (_controller.value * 18.0 * 30).floor() / (18.0 * 30);
+          final t = q * 2 * math.pi;
           return Stack(
             fit: StackFit.expand,
             children: [
