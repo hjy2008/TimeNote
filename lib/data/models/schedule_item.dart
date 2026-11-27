@@ -93,7 +93,8 @@ class ScheduleItem {
         createdAt: createdAt,
       );
 
-  /// 从 LLM 返回的 JSON 构造（时间字符串转 DateTime）  factory ScheduleItem.fromLlmJson(
+  /// 从 LLM 返回的 JSON 构造（时间字符串转 DateTime）
+  factory ScheduleItem.fromLlmJson(
     Map<String, dynamic> j, {
     required String id,
     required String sourceApp,
