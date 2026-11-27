@@ -51,6 +51,7 @@ class _MessageGuardPageState extends State<MessageGuardPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // 进页面也做一次自动重连（进 App 时原生 onResume 已经重连过，这里兜底 + 刷新状态）
     _refresh(autoHeal: true);
   }
 
@@ -62,7 +63,7 @@ class _MessageGuardPageState extends State<MessageGuardPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // 从系统设置页返回：重新查询（后台白名单变化能立刻反映）
+    // 从系统设置页返回：重新查询（后台白名单 / 监听连接状态变化能立刻反映）
     if (state == AppLifecycleState.resumed) _refresh(autoHeal: true);
   }
 
@@ -73,7 +74,7 @@ class _MessageGuardPageState extends State<MessageGuardPage>
   }
 
   /// 已授权但监听没连上（App 更新后常见）：请求原生 requestRebind，
-  /// 稍等再重查一次状态；不用让用户自己去开关通知使用权。
+  /// 稍等再重查一次状态。触发时机：进 App（原生 onResume）、进本页、手动点「重新连接」。
   Future<void> _healListener() async {
     if (_healing) return;
     if (!_c.notificationAccess || _c.listenerConnected) return;
@@ -501,7 +502,8 @@ class _MessageGuardPageState extends State<MessageGuardPage>
             _hintLine(context, '通知使用权', '没有它，时笺读不到任何通知。'),
             _hintLine(context, '后台白名单', '系统不会为了省电把时笺冻结。'),
             _hintLine(context, '自启动 / 关联启动', '重启或清理后台后，通知监听能自动恢复。'),
-            _hintLine(context, 'App 更新后', '监听没连上会自动请求系统重连；仍不行就把通知使用权关掉再打开。'),
+            _hintLine(context, 'App 更新后',
+                '进入 App 或本页时会自动请求系统重连；仍不行就把通知使用权关掉再打开。'),
             const SizedBox(height: 10),
             Text(
               '系统不提供自启动 / 关联启动的查询接口，这两项由你自己确认；后台白名单与监听连接是实时检测的。',

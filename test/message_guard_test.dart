@@ -216,13 +216,13 @@ void main() {
     expect(native.calls, <String>['rebindListener']);
   });
 
-  testWidgets('授权在但监听未连接：页面显示未连接并自动重连', (tester) async {
+  testWidgets('进页面自动重连：监听未连接时自动 requestRebind 并恢复', (tester) async {
     installMock();
     native.listenerConnected = false;
     final c = _controller(native, <String, String>{});
     await pumpGuard(tester, c);
 
-    // 进入页面自动 requestRebind，假原生把监听连上后状态刷新为已开启
+    // 进页面自动重连（进 App 时原生 onResume 也会重连，这里兜底）
     expect(native.calls, contains('rebindListener'));
     expect(find.text('已开启'), findsOneWidget);
     expect(find.text('监听服务已连接'), findsOneWidget);
