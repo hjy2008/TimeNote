@@ -381,7 +381,7 @@ class _GrowClipper extends CustomClipper<Path> {
   }
 
   @override
-  bool shouldRepaint(covariant _GrowClipper old) => old.t != t;
+  bool shouldReclip(covariant _GrowClipper old) => old.t != t;
 }
 
 /// 全局面板 Key：供裁剪器把按钮全局坐标换算到面板局部坐标。
