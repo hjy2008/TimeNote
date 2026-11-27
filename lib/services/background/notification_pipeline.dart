@@ -3,7 +3,6 @@ import 'dart:async';
 import '../../data/models/raw_notification.dart';
 import '../../data/models/schedule_item.dart';
 import '../../data/repositories/schedule_repository.dart';
-import '../classification/keyword_filter.dart';
 import '../classification/zero_shot_classifier.dart';
 import '../llm/schedule_extractor.dart';
 
@@ -25,12 +24,11 @@ class PipelineEvent {
   const PipelineEvent(this.stage, this.notification, {this.score, this.item});
 }
 
-/// 通知处理管线：Tier1 关键词 → Tier2 本地模型 → Tier3 LLM 提取
+/// 通知处理管线：Tier1 本地模型置信度判定 → Tier2 LLM 提取
 ///
-/// 关键行为：**一旦 Tier2 判定为日程，立即触发 Tier3 LLM 提取并落库**，
+/// 关键行为：**一旦本地模型判定为日程，立即触发 LLM 提取并落库**，
 /// 用户几乎实时拿到结构化日程（而非延迟批处理）。
 class NotificationPipeline {
-  final KeywordFilter _keyword;
   final ZeroShotClassifier _classifier;
   final ScheduleExtractor _extractor;
   final ScheduleRepository _repository;
@@ -42,11 +40,9 @@ class NotificationPipeline {
     required ScheduleRepository repository,
     required ZeroShotClassifier classifier,
     required ScheduleExtractor extractor,
-    KeywordFilter keyword = const KeywordFilter(),
   })  : _repository = repository,
         _classifier = classifier,
-        _extractor = extractor,
-        _keyword = keyword;
+        _extractor = extractor;
 
   /// 处理一条新通知
   Future<void> handle(RawNotification notif) async {
@@ -54,14 +50,7 @@ class NotificationPipeline {
     if (text.trim().isEmpty) return;
     _emit(PipelineEvent(PipelineStage.received, notif));
 
-    // ── Tier1：关键词预过滤（≈0 成本）──
-    final kf = _keyword.evaluate(text);
-    if (kf.reject) {
-      _emit(PipelineEvent(PipelineStage.rejected, notif));
-      return;
-    }
-
-    // ── Tier2：端侧零样本分类（~6ms）──
+    // ── 端侧零样本分类（~6ms）──
     final result = await _classifier.classify(text);
     if (!result.isSchedule) {
       _emit(PipelineEvent(PipelineStage.rejected, notif, score: result.score));

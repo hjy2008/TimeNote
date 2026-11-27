@@ -80,8 +80,8 @@ class ActivityLog extends ChangeNotifier {
           time: DateTime.now(),
           source: notif.appName,
           message: notif.fullText,
-          stage: e.score == null ? '关键词过滤' : '判定为非日程',
-          detail: e.score == null ? 'Tier1 · 未命中日程关键词' : 'Tier2 · 本地模型',
+          stage: '判定为非日程',
+          detail: '本地模型置信度低于阈值',
           confidence: e.score,
           tone: LogTone.warn,
         ));
