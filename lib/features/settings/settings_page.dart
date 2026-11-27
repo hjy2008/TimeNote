@@ -62,8 +62,6 @@ class _SettingsPageState extends State<SettingsPage> {
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 165), child: _longPressSection()),
               SizedBox(height: 18),
-              FadeSlideIn(delay: Duration(milliseconds: 178), child: _swipeSection()),
-              SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 190), child: _themeSection()),
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 190), child: _logSection()),
@@ -271,53 +269,6 @@ class _SettingsPageState extends State<SettingsPage> {
                         SizedBox(width: 10),
                         _choice(!persist, '松手消失', () {
                           AppSettings.instance.setLongPressMenuPersist(false);
-                        }),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ],
-      );
-
-  /// 列表滑动方向：默认 左滑完成 / 右滑删除，可对调
-  Widget _swipeSection() => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _sectionTitle('滑动操作'),
-          ListenableBuilder(
-            listenable: AppSettings.instance,
-            builder: (context, _) {
-              final swap = AppSettings.instance.swipeSwap;
-              return GlassCard(
-                radius: 22,
-                padding: EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('列表滑动方向',
-                        style: TextStyle(fontSize: 15, color: context.fg(1))),
-                    SizedBox(height: 6),
-                    Text(
-                      swap
-                          ? '当前：左滑露出「删除」 · 右滑标记完成'
-                          : '当前：左滑标记完成 · 右滑露出「删除」',
-                      style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.5,
-                          color: context.fg(0.6)),
-                    ),
-                    SizedBox(height: 14),
-                    Row(
-                      children: [
-                        _choice(!swap, '默认方向', () {
-                          AppSettings.instance.setSwipeSwap(false);
-                        }),
-                        SizedBox(width: 10),
-                        _choice(swap, '对调方向', () {
-                          AppSettings.instance.setSwipeSwap(true);
                         }),
                       ],
                     ),

@@ -1,22 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../../../core/app_settings.dart';
 import '../../../core/theme/glass_menu.dart';
-import 'swipe_row.dart';
 import '../../../core/theme/liquid_glass.dart';
 import '../../../data/models/schedule_item.dart';
 import '../../../core/theme/app_theme.dart';
 
-/// 单条日程的卡片（支持左滑/右滑操作，完成时弹簧回弹）
+/// 单条日程的卡片（完成时弹簧回弹）
 class ScheduleCard extends StatefulWidget {
   final ScheduleItem item;
   final VoidCallback? onTap;
   final VoidCallback? onCopy;
   final VoidCallback? onDelete;
-
-  /// 标记 / 取消完成（滑动触发，方向由设置里的「对调方向」决定）
-  final VoidCallback? onToggleDone;
 
   ScheduleCard({
     super.key,
@@ -24,7 +19,6 @@ class ScheduleCard extends StatefulWidget {
     this.onTap,
     this.onCopy,
     this.onDelete,
-    this.onToggleDone,
   });
 
   @override
@@ -100,26 +94,17 @@ class _ScheduleCardState extends State<ScheduleCard>
         destructive: true,
         onTap: () => widget.onDelete?.call());
 
-    // 滑动操作（设置里可对调）：默认 左滑标记完成 / 右滑删除
-    final deleteOnLeft = AppSettings.instance.swipeSwap;
-
     // RepaintBoundary：列表滚动时平移已光栅化的卡片，不再整卡重绘
     return RepaintBoundary(
       child: Padding(
         padding: EdgeInsets.only(bottom: 14),
         child: ScaleTransition(
           scale: _scale,
-          child: SwipeRow(
-            key: ValueKey('swipe-${item.id}'),
-            deleteOnLeft: deleteOnLeft,
-            completed: item.completed,
-            onTap: widget.onTap,
-            onDelete: () => widget.onDelete?.call(),
-            onToggleDone: widget.onToggleDone,
-            child: GlassCard(
+          child: GlassCard(
               refract: true,
               blur: 12,
               padding: EdgeInsets.all(16),
+              onTap: widget.onTap,
               onLongPressStart: (rect) => GlassMenu.show(
                 context,
                 anchor: rect,
@@ -234,7 +219,6 @@ class _ScheduleCardState extends State<ScheduleCard>
                 ],
               ),
             ),
-          ),
         ),
       ),
     );
