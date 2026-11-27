@@ -10,13 +10,14 @@ import '../../services/background/notification_pipeline.dart';
 import '../detail/detail_page.dart';
 import '../settings/settings_page.dart';
 import 'widgets/schedule_card.dart';
+import '../../core/theme/app_theme.dart';
 
 /// 主页：液态玻璃时间线（错峰入场动画 + 平滑转场）
 class HomePage extends StatelessWidget {
   final ScheduleRepository repository;
   final ChannelRepository channelRepository;
   final NotificationPipeline? pipeline;
-  const HomePage({
+  HomePage({
     super.key,
     required this.repository,
     required this.channelRepository,
@@ -35,7 +36,7 @@ class HomePage extends StatelessWidget {
             builder: (context, _) {
               final items = repository.items;
               return CustomScrollView(
-                physics: const BouncingScrollPhysics(),
+                physics: BouncingScrollPhysics(),
                 slivers: [
                   SliverToBoxAdapter(
                     child: FadeSlideIn(
@@ -46,11 +47,11 @@ class HomePage extends StatelessWidget {
                   if (items.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
-                      child: FadeSlideIn(delay: const Duration(milliseconds: 80), child: _buildEmpty(context)),
+                      child: FadeSlideIn(delay: Duration(milliseconds: 80), child: _buildEmpty(context)),
                     )
                   else
                     SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 120),
+                      padding: EdgeInsets.fromLTRB(20, 4, 20, 120),
                       sliver: SliverList.builder(
                         itemCount: items.length,
                         itemBuilder: (context, i) {
@@ -86,7 +87,7 @@ class HomePage extends StatelessWidget {
   Widget _buildHeader(BuildContext context, int count) {
     final today = DateFormat('M月d日 EEEE').format(DateTime.now());
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      padding: EdgeInsets.fromLTRB(20, 16, 20, 20),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -94,39 +95,39 @@ class HomePage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('日程',
+                Text('日程',
                     style: TextStyle(
                         fontSize: 34,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.5,
-                        color: Colors.white)),
-                const SizedBox(height: 4),
+                        color: context.fg(1))),
+                SizedBox(height: 4),
                 Text(today,
                     style: TextStyle(
-                        fontSize: 14, color: Colors.white.withOpacity(0.65))),
+                        fontSize: 14, color: context.fg(0.65))),
               ],
             ),
           ),
           LiquidGlass(
             radius: 20,
             blur: 16,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: Row(
               children: [
-                const Icon(Icons.event_note_rounded,
-                    size: 16, color: Colors.white),
-                const SizedBox(width: 6),
+                Icon(Icons.event_note_rounded,
+                    size: 16, color: context.fg(1)),
+                SizedBox(width: 6),
                 Text('$count 项',
-                    style: const TextStyle(
-                        fontSize: 13, color: Colors.white, height: 1)),
+                    style: TextStyle(
+                        fontSize: 13, color: context.fg(1), height: 1)),
               ],
             ),
           ),
-          const SizedBox(width: 10),
+          SizedBox(width: 10),
           LiquidGlass(
             radius: 20,
             blur: 16,
-            padding: const EdgeInsets.all(10),
+            padding: EdgeInsets.all(10),
             onTap: () => Navigator.of(context).push(GlassPageRoute(
               page: SettingsPage(
                   channelRepository: channelRepository,
@@ -134,7 +135,7 @@ class HomePage extends StatelessWidget {
                   pipeline: pipeline,
                 ),
             )),
-            child: const Icon(Icons.tune_rounded, size: 18, color: Colors.white),
+            child: Icon(Icons.tune_rounded, size: 18, color: context.fg(1)),
           ),
         ],
       ),
@@ -144,30 +145,30 @@ class HomePage extends StatelessWidget {
   Widget _buildEmpty(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
+        padding: EdgeInsets.symmetric(horizontal: 32),
         child: LiquidGlass(
           radius: 28,
           refract: true,
-          padding: const EdgeInsets.all(28),
+          padding: EdgeInsets.all(28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.auto_awesome_rounded,
-                  size: 40, color: Colors.white.withOpacity(0.85)),
-              const SizedBox(height: 16),
-              const Text('还没有日程',
+                  size: 40, color: context.fg(0.85)),
+              SizedBox(height: 16),
+              Text('还没有日程',
                   style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
-                      color: Colors.white)),
-              const SizedBox(height: 8),
+                      color: context.fg(1))),
+              SizedBox(height: 8),
               Text(
                 '开启通知使用权后，来自微信、日历、邮件的日程通知会被自动识别并整理到这里。',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                     fontSize: 13.5,
                     height: 1.5,
-                    color: Colors.white.withOpacity(0.65)),
+                    color: context.fg(0.65)),
               ),
             ],
           ),
@@ -189,9 +190,9 @@ class HomePage extends StatelessWidget {
       radius: 22,
       blur: 18,
       tint: 0.22,
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(16),
       onTap: () => _showInputSheet(context),
-      child: const Icon(Icons.edit_note_rounded, color: Colors.white, size: 24),
+      child: Icon(Icons.edit_note_rounded, color: context.fg(1), size: 24),
     );
   }
 }
@@ -199,7 +200,7 @@ class HomePage extends StatelessWidget {
 /// 手动输入消息 → 走同一条「关键词 → 本地模型 → AI 提取」管线
 class _ManualInputSheet extends StatefulWidget {
   final NotificationPipeline? pipeline;
-  const _ManualInputSheet({this.pipeline});
+  _ManualInputSheet({this.pipeline});
 
   @override
   State<_ManualInputSheet> createState() => _ManualInputSheetState();
@@ -222,14 +223,14 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
     if (pipeline == null) {
       Navigator.of(context).pop();
       messenger.showSnackBar(
-        const SnackBar(content: Text('分析管线尚未就绪，请稍后再试')),
+        SnackBar(content: Text('分析管线尚未就绪，请稍后再试')),
       );
       return;
     }
     pipeline.handleManual(text);
     Navigator.of(context).pop();
     messenger.showSnackBar(
-      const SnackBar(content: Text('已提交分析，判定与结果见 设置 → 日志')),
+      SnackBar(content: Text('已提交分析，判定与结果见 设置 → 日志')),
     );
   }
 
@@ -244,60 +245,60 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
           radius: 26,
           blur: 26,
           tint: 0.24,
-          padding: const EdgeInsets.all(18),
+          padding: EdgeInsets.all(18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.auto_awesome_rounded,
+                  Icon(Icons.auto_awesome_rounded,
                       size: 20, color: Color(0xFF0A84FF)),
-                  const SizedBox(width: 10),
-                  const Expanded(
+                  SizedBox(width: 10),
+                  Expanded(
                     child: Text('输入消息 · AI 添加日程',
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
-                            color: Colors.white)),
+                            color: context.fg(1))),
                   ),
                   GestureDetector(
                     onTap: () => Navigator.of(context).pop(),
-                    child: const Icon(Icons.close_rounded,
-                        size: 20, color: Colors.white70),
+                    child: Icon(Icons.close_rounded,
+                        size: 20, color: context.fg(0.70)),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              SizedBox(height: 14),
               TextField(
                 controller: _controller,
                 autofocus: true,
                 minLines: 3,
                 maxLines: 5,
-                style: const TextStyle(color: Colors.white, fontSize: 15),
-                cursorColor: const Color(0xFF0A84FF),
-                decoration: const InputDecoration(
+                style: TextStyle(color: context.fg(1), fontSize: 15),
+                cursorColor: Color(0xFF0A84FF),
+                decoration: InputDecoration(
                   hintText: '例如：明天下午 3 点在会议室评审，记得带电脑',
-                  hintStyle: TextStyle(color: Colors.white38, fontSize: 14),
+                  hintStyle: TextStyle(color: context.fg(0.38), fontSize: 14),
                   border: InputBorder.none,
                   isDense: true,
                 ),
               ),
-              const SizedBox(height: 14),
+              SizedBox(height: 14),
               Align(
                 alignment: Alignment.centerRight,
                 child: LiquidGlass(
                   radius: 14,
                   tint: 0.3,
                   blur: 12,
-                  padding: const EdgeInsets.symmetric(
+                  padding: EdgeInsets.symmetric(
                       horizontal: 20, vertical: 10),
                   onTap: _submit,
-                  child: const Text('分析并添加',
+                  child: Text('分析并添加',
                       style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: Colors.white)),
+                          color: context.fg(1))),
                 ),
               ),
             ],

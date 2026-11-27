@@ -6,11 +6,12 @@ import '../../data/models/llm_channel.dart';
 import '../../data/repositories/channel_repository.dart';
 import '../../services/llm/llm_client.dart';
 import 'llm_channel_page.dart';
+import '../../core/theme/app_theme.dart';
 
 /// 大模型渠道列表
 class LlmChannelsPage extends StatelessWidget {
   final ChannelRepository repository;
-  const LlmChannelsPage({super.key, required this.repository});
+  LlmChannelsPage({super.key, required this.repository});
 
   @override
   Widget build(BuildContext context) {
@@ -26,33 +27,33 @@ class LlmChannelsPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                    padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
                     child: Row(
                       children: [
                         LiquidGlass(
                           radius: 18,
                           blur: 14,
-                          padding: const EdgeInsets.all(9),
+                          padding: EdgeInsets.all(9),
                           onTap: () => Navigator.of(context).pop(),
-                          child: const Icon(
+                          child: Icon(
                               Icons.arrow_back_ios_new_rounded,
                               size: 16,
-                              color: Colors.white),
+                              color: context.fg(1)),
                         ),
-                        const SizedBox(width: 14),
-                        const Text('大模型渠道',
+                        SizedBox(width: 14),
+                        Text('大模型渠道',
                             style: TextStyle(
                                 fontSize: 26,
                                 fontWeight: FontWeight.w700,
-                                color: Colors.white)),
-                        const Spacer(),
+                                color: context.fg(1))),
+                        Spacer(),
                         LiquidGlass(
                           radius: 18,
                           blur: 14,
-                          padding: const EdgeInsets.all(9),
+                          padding: EdgeInsets.all(9),
                           onTap: () => _openEdit(context, null),
-                          child: const Icon(Icons.add_rounded,
-                              size: 20, color: Colors.white),
+                          child: Icon(Icons.add_rounded,
+                              size: 20, color: context.fg(1)),
                         ),
                       ],
                     ),
@@ -61,7 +62,7 @@ class LlmChannelsPage extends StatelessWidget {
                     child: channels.isEmpty
                         ? _empty(context)
                         : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+                            padding: EdgeInsets.fromLTRB(20, 8, 20, 40),
                             itemCount: channels.length,
                             itemBuilder: (context, i) =>
                                 _channelTile(context, channels[i]),
@@ -90,39 +91,39 @@ class LlmChannelsPage extends StatelessWidget {
 
   Widget _empty(BuildContext context) => Center(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32),
+          padding: EdgeInsets.symmetric(horizontal: 32),
           child: LiquidGlass(
             radius: 26,
-            padding: const EdgeInsets.all(26),
+            padding: EdgeInsets.all(26),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.hub_rounded, size: 38, color: Colors.white70),
-                const SizedBox(height: 14),
-                const Text('还没有渠道',
+                Icon(Icons.hub_rounded, size: 38, color: context.fg(0.70)),
+                SizedBox(height: 14),
+                Text('还没有渠道',
                     style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w600,
-                        color: Colors.white)),
-                const SizedBox(height: 8),
+                        color: context.fg(1))),
+                SizedBox(height: 8),
                 Text('添加一个大模型渠道（OpenAI / Anthropic / Responses），判定为日程时会用它提取信息。',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontSize: 13,
                         height: 1.5,
-                        color: Colors.white.withOpacity(0.65))),
-                const SizedBox(height: 16),
+                        color: context.fg(0.65))),
+                SizedBox(height: 16),
                 LiquidGlass(
                   radius: 14,
                   tint: 0.3,
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+                      EdgeInsets.symmetric(horizontal: 20, vertical: 11),
                   onTap: () => _openEdit(context, null),
-                  child: const Text('添加渠道',
+                  child: Text('添加渠道',
                       style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: Colors.white)),
+                          color: context.fg(1))),
                 ),
               ],
             ),
@@ -139,7 +140,7 @@ class _ChannelTile extends StatefulWidget {
   final LlmChannel channel;
   final VoidCallback onEdit;
 
-  const _ChannelTile({
+  _ChannelTile({
     required this.repository,
     required this.channel,
     required this.onEdit,
@@ -167,7 +168,7 @@ class _ChannelTileState extends State<_ChannelTile> {
       if (!mounted) return;
       setState(() => _test = _TestState.failure);
     }
-    await Future<void>.delayed(const Duration(milliseconds: 1600));
+    await Future<void>.delayed(Duration(milliseconds: 1600));
     if (mounted && _test != _TestState.loading) {
       setState(() => _test = _TestState.idle);
     }
@@ -178,10 +179,10 @@ class _ChannelTileState extends State<_ChannelTile> {
     final c = widget.channel;
     final active = widget.repository.active?.id == c.id;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: EdgeInsets.only(bottom: 14),
       child: LiquidGlass(
         radius: 22,
-        padding: const EdgeInsets.all(18),
+        padding: EdgeInsets.all(18),
         onTap: widget.onEdit,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -189,46 +190,46 @@ class _ChannelTileState extends State<_ChannelTile> {
             Row(
               children: [
                 Text(c.name.isEmpty ? '未命名渠道' : c.name,
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
-                        color: Colors.white)),
-                const SizedBox(width: 8),
+                        color: context.fg(1))),
+                SizedBox(width: 8),
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.12),
+                    color: context.fg(0.12),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(c.protocol.label,
-                      style: const TextStyle(
-                          fontSize: 10.5, color: Colors.white70)),
+                      style: TextStyle(
+                          fontSize: 10.5, color: context.fg(0.70))),
                 ),
-                const Spacer(),
+                Spacer(),
                 if (active)
-                  const Icon(Icons.check_circle_rounded,
+                  Icon(Icons.check_circle_rounded,
                       size: 18, color: Color(0xFF00C2A8)),
               ],
             ),
-            const SizedBox(height: 6),
+            SizedBox(height: 6),
             Text(c.baseUrl,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    fontSize: 12.5, color: Colors.white.withOpacity(0.6))),
-            const SizedBox(height: 4),
+                    fontSize: 12.5, color: context.fg(0.6))),
+            SizedBox(height: 4),
             Text('模型：${c.selectedModel ?? (c.models.isNotEmpty ? c.models.first : "未选择")}',
                 style: TextStyle(
-                    fontSize: 12.5, color: Colors.white.withOpacity(0.6))),
-            const SizedBox(height: 12),
+                    fontSize: 12.5, color: context.fg(0.6))),
+            SizedBox(height: 12),
             Row(
               children: [
                 if (!active)
                   _pill('设为当前', () => widget.repository.setActive(c.id)),
-                const Spacer(),
+                Spacer(),
                 _testButton(),
-                const SizedBox(width: 8),
+                SizedBox(width: 8),
                 _pill('删除', () async {
                   await widget.repository.remove(c.id);
                 }, danger: true),
@@ -244,21 +245,21 @@ class _ChannelTileState extends State<_ChannelTile> {
       GestureDetector(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
             color: danger
-                ? const Color(0xFFFF6B6B).withOpacity(0.18)
-                : Colors.white.withOpacity(0.10),
+                ? Color(0xFFFF6B6B).withOpacity(0.18)
+                : context.fg(0.10),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
                 color: danger
-                    ? const Color(0xFFFF6B6B).withOpacity(0.5)
-                    : Colors.white.withOpacity(0.15)),
+                    ? Color(0xFFFF6B6B).withOpacity(0.5)
+                    : context.fg(0.15)),
           ),
           child: Text(label,
               style: TextStyle(
                   fontSize: 12.5,
-                  color: danger ? const Color(0xFFFF9B9B) : Colors.white)),
+                  color: danger ? Color(0xFFFF9B9B) : context.fg(1))),
         ),
       );
 
@@ -270,40 +271,40 @@ class _ChannelTileState extends State<_ChannelTile> {
         height: 34,
         decoration: BoxDecoration(
           color: _test == _TestState.success
-              ? const Color(0xFF00C2A8).withOpacity(0.16)
+              ? Color(0xFF00C2A8).withOpacity(0.16)
               : _test == _TestState.failure
-                  ? const Color(0xFFFF6B6B).withOpacity(0.16)
-                  : Colors.white.withOpacity(0.10),
+                  ? Color(0xFFFF6B6B).withOpacity(0.16)
+                  : context.fg(0.10),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
               color: _test == _TestState.success
-                  ? const Color(0xFF00C2A8).withOpacity(0.5)
+                  ? Color(0xFF00C2A8).withOpacity(0.5)
                   : _test == _TestState.failure
-                      ? const Color(0xFFFF6B6B).withOpacity(0.5)
-                      : Colors.white.withOpacity(0.15)),
+                      ? Color(0xFFFF6B6B).withOpacity(0.5)
+                      : context.fg(0.15)),
         ),
         child: Center(
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
+            duration: Duration(milliseconds: 200),
             transitionBuilder: (child, anim) => ScaleTransition(
               scale: anim,
               child: FadeTransition(opacity: anim, child: child),
             ),
             child: switch (_test) {
-              _TestState.idle => const Text('测试',
+              _TestState.idle => Text('测试',
                   key: ValueKey('idle'),
-                  style: TextStyle(fontSize: 12.5, color: Colors.white)),
-              _TestState.loading => const SizedBox(
+                  style: TextStyle(fontSize: 12.5, color: context.fg(1))),
+              _TestState.loading => SizedBox(
                   key: ValueKey('loading'),
                   width: 14,
                   height: 14,
                   child: CircularProgressIndicator(
-                      strokeWidth: 2, color: Colors.white70)),
-              _TestState.success => const Icon(Icons.check_circle_rounded,
+                      strokeWidth: 2, color: context.fg(0.70))),
+              _TestState.success => Icon(Icons.check_circle_rounded,
                   key: ValueKey('success'),
                   size: 18,
                   color: Color(0xFF00C2A8)),
-              _TestState.failure => const Icon(Icons.cancel_rounded,
+              _TestState.failure => Icon(Icons.cancel_rounded,
                   key: ValueKey('failure'),
                   size: 18,
                   color: Color(0xFFFF6B6B)),

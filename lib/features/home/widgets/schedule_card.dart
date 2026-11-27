@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../core/theme/glass_menu.dart';
 import '../../../core/theme/liquid_glass.dart';
 import '../../../data/models/schedule_item.dart';
+import '../../../core/theme/app_theme.dart';
 
 /// 单条日程的液态玻璃卡片
 class ScheduleCard extends StatelessWidget {
@@ -12,7 +13,7 @@ class ScheduleCard extends StatelessWidget {
   final VoidCallback? onCopy;
   final VoidCallback? onDelete;
 
-  const ScheduleCard({
+  ScheduleCard({
     super.key,
     required this.item,
     this.onTap,
@@ -23,11 +24,11 @@ class ScheduleCard extends StatelessWidget {
   Color get _accent {
     switch (item.priority) {
       case SchedulePriority.high:
-        return const Color(0xFFFF6B6B);
+        return Color(0xFFFF6B6B);
       case SchedulePriority.medium:
-        return const Color(0xFF0A84FF);
+        return Color(0xFF0A84FF);
       case SchedulePriority.low:
-        return const Color(0xFF00C2A8);
+        return Color(0xFF00C2A8);
     }
   }
 
@@ -53,11 +54,11 @@ class ScheduleCard extends StatelessWidget {
         onTap: () => onDelete?.call());
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: EdgeInsets.only(bottom: 14),
       child: LiquidGlass(
         onTap: onTap,
         refract: true,
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(16),
         onLongPressStart: (rect) => GlassMenu.show(
           context,
           anchor: rect,
@@ -89,7 +90,7 @@ class ScheduleCard extends StatelessWidget {
               ),
               child: Icon(Icons.event_available_rounded, color: _accent, size: 22),
             ),
-            const SizedBox(width: 14),
+            SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -98,32 +99,32 @@ class ScheduleCard extends StatelessWidget {
                     item.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
-                      color: Colors.white,
+                      color: context.fg(1),
                       height: 1.25,
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  SizedBox(height: 6),
                   Row(
                     children: [
                       Icon(Icons.schedule_rounded,
-                          size: 14, color: Colors.white.withOpacity(0.7)),
-                      const SizedBox(width: 4),
+                          size: 14, color: context.fg(0.7)),
+                      SizedBox(width: 4),
                       Text(timeText,
                           style: TextStyle(
                               fontSize: 12.5,
-                              color: Colors.white.withOpacity(0.75))),
+                              color: context.fg(0.75))),
                     ],
                   ),
                   if (item.location != null && item.location!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
+                    SizedBox(height: 4),
                     Row(
                       children: [
                         Icon(Icons.place_outlined,
-                            size: 14, color: Colors.white.withOpacity(0.7)),
-                        const SizedBox(width: 4),
+                            size: 14, color: context.fg(0.7)),
+                        SizedBox(width: 4),
                         Expanded(
                           child: Text(
                             item.location!,
@@ -131,7 +132,7 @@ class ScheduleCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                                 fontSize: 12.5,
-                                color: Colors.white.withOpacity(0.75)),
+                                color: context.fg(0.75)),
                           ),
                         ),
                       ],
@@ -140,18 +141,18 @@ class ScheduleCard extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
+            SizedBox(width: 8),
             // 来源 app 小标签
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.12),
+                color: context.fg(0.12),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 item.sourceApp,
                 style: TextStyle(
-                    fontSize: 10.5, color: Colors.white.withOpacity(0.8)),
+                    fontSize: 10.5, color: context.fg(0.8)),
               ),
             ),
           ],

@@ -12,13 +12,14 @@ import '../../services/background/notification_pipeline.dart';
 import '../../services/logging/activity_log.dart';
 import 'llm_channels_page.dart';
 import 'log_page.dart';
+import '../../core/theme/app_theme.dart';
 
 /// 设置页：阈值、通知权限、大模型渠道、日志、关于
 class SettingsPage extends StatefulWidget {
   final ChannelRepository channelRepository;
   final ScheduleRepository? repository;
   final NotificationPipeline? pipeline;
-  const SettingsPage({
+  SettingsPage({
     super.key,
     required this.channelRepository,
     this.repository,
@@ -49,21 +50,21 @@ class _SettingsPageState extends State<SettingsPage> {
         backgroundColor: Colors.transparent,
         body: SafeArea(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+            padding: EdgeInsets.fromLTRB(20, 12, 20, 40),
             children: [
               FadeSlideIn(child: _topBar()),
-              const SizedBox(height: 20),
-              FadeSlideIn(delay: const Duration(milliseconds: 40), child: _thresholdSection()),
-              const SizedBox(height: 18),
-              FadeSlideIn(delay: const Duration(milliseconds: 90), child: _permissionSection()),
-              const SizedBox(height: 18),
-              FadeSlideIn(delay: const Duration(milliseconds: 140), child: _channelSection()),
-              const SizedBox(height: 18),
-              FadeSlideIn(delay: const Duration(milliseconds: 165), child: _longPressSection()),
-              const SizedBox(height: 18),
-              FadeSlideIn(delay: const Duration(milliseconds: 190), child: _logSection()),
-              const SizedBox(height: 18),
-              FadeSlideIn(delay: const Duration(milliseconds: 240), child: _aboutSection()),
+              SizedBox(height: 20),
+              FadeSlideIn(delay: Duration(milliseconds: 40), child: _thresholdSection()),
+              SizedBox(height: 18),
+              FadeSlideIn(delay: Duration(milliseconds: 90), child: _permissionSection()),
+              SizedBox(height: 18),
+              FadeSlideIn(delay: Duration(milliseconds: 140), child: _channelSection()),
+              SizedBox(height: 18),
+              FadeSlideIn(delay: Duration(milliseconds: 165), child: _longPressSection()),
+              SizedBox(height: 18),
+              FadeSlideIn(delay: Duration(milliseconds: 190), child: _logSection()),
+              SizedBox(height: 18),
+              FadeSlideIn(delay: Duration(milliseconds: 240), child: _aboutSection()),
             ],
           ),
         ),
@@ -76,15 +77,15 @@ class _SettingsPageState extends State<SettingsPage> {
           LiquidGlass(
             radius: 18,
             blur: 14,
-            padding: const EdgeInsets.all(9),
+            padding: EdgeInsets.all(9),
             onTap: () => Navigator.of(context).pop(),
-            child: const Icon(Icons.arrow_back_ios_new_rounded,
-                size: 16, color: Colors.white),
+            child: Icon(Icons.arrow_back_ios_new_rounded,
+                size: 16, color: context.fg(1)),
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: 12),
           Text('设置',
               style: TextStyle(
-                  fontSize: 16, color: Colors.white.withOpacity(0.8))),
+                  fontSize: 16, color: context.fg(0.8))),
         ],
       );
 
@@ -94,17 +95,17 @@ class _SettingsPageState extends State<SettingsPage> {
           _sectionTitle('识别阈值'),
           LiquidGlass(
             radius: 22,
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    const Text('日程判定阈值',
-                        style: TextStyle(fontSize: 15, color: Colors.white)),
-                    const Spacer(),
+                    Text('日程判定阈值',
+                        style: TextStyle(fontSize: 15, color: context.fg(1))),
+                    Spacer(),
                     Text(_threshold.toStringAsFixed(2),
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
                             color: Color(0xFF0A84FF))),
@@ -122,7 +123,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   style: TextStyle(
                       fontSize: 12.5,
                       height: 1.5,
-                      color: Colors.white.withOpacity(0.6)),
+                      color: context.fg(0.6)),
                 ),
               ],
             ),
@@ -136,19 +137,19 @@ class _SettingsPageState extends State<SettingsPage> {
           _sectionTitle('通知权限'),
           LiquidGlass(
             radius: 22,
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('开启通知使用权',
-                    style: TextStyle(fontSize: 15, color: Colors.white)),
-                const SizedBox(height: 6),
+                Text('开启通知使用权',
+                    style: TextStyle(fontSize: 15, color: context.fg(1))),
+                SizedBox(height: 6),
                 Text('读取通知用于本地识别，数据不出设备（仅对确认日程调用大模型）。',
                     style: TextStyle(
                         fontSize: 12.5,
                         height: 1.5,
-                        color: Colors.white.withOpacity(0.6))),
-                const SizedBox(height: 14),
+                        color: context.fg(0.6))),
+                SizedBox(height: 14),
                 _actionButton('去授权', () async {
                   try {
                     await _bridge.openNotificationAccessSettings();
@@ -170,42 +171,42 @@ class _SettingsPageState extends State<SettingsPage> {
               final active = widget.channelRepository.active;
               return LiquidGlass(
                 radius: 22,
-                padding: const EdgeInsets.all(20),
+                padding: EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.hub_rounded,
-                            size: 18, color: Colors.white70),
-                        const SizedBox(width: 8),
+                        Icon(Icons.hub_rounded,
+                            size: 18, color: context.fg(0.70)),
+                        SizedBox(width: 8),
                         Text(
                           active == null
                               ? '未配置渠道'
                               : active.name.isEmpty
                                   ? '未命名渠道'
                                   : active.name,
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
-                              color: Colors.white),
+                              color: context.fg(1)),
                         ),
-                        const Spacer(),
+                        Spacer(),
                         if (active != null)
                           Container(
-                            padding: const EdgeInsets.symmetric(
+                            padding: EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.12),
+                              color: context.fg(0.12),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(active.protocol.label,
-                                style: const TextStyle(
-                                    fontSize: 10.5, color: Colors.white70)),
+                                style: TextStyle(
+                                    fontSize: 10.5, color: context.fg(0.70))),
                           ),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    SizedBox(height: 8),
                     Text(
                       active == null
                           ? '添加 OpenAI / Anthropic / Responses 兼容渠道，用于日程信息提取。'
@@ -213,9 +214,9 @@ class _SettingsPageState extends State<SettingsPage> {
                       style: TextStyle(
                           fontSize: 12.5,
                           height: 1.5,
-                          color: Colors.white.withOpacity(0.6)),
+                          color: context.fg(0.6)),
                     ),
-                    const SizedBox(height: 14),
+                    SizedBox(height: 14),
                     _actionButton('管理渠道', () {
                       Navigator.of(context).push(GlassPageRoute(
                         page: LlmChannelsPage(
@@ -240,13 +241,13 @@ class _SettingsPageState extends State<SettingsPage> {
               final persist = AppSettings.instance.longPressMenuPersist;
               return LiquidGlass(
                 radius: 22,
-                padding: const EdgeInsets.all(20),
+                padding: EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('松手后菜单',
-                        style: TextStyle(fontSize: 15, color: Colors.white)),
-                    const SizedBox(height: 6),
+                    Text('松手后菜单',
+                        style: TextStyle(fontSize: 15, color: context.fg(1))),
+                    SizedBox(height: 6),
                     Text(
                       persist
                           ? '当前：保留菜单，点击菜单项触发'
@@ -254,15 +255,15 @@ class _SettingsPageState extends State<SettingsPage> {
                       style: TextStyle(
                           fontSize: 12.5,
                           height: 1.5,
-                          color: Colors.white.withOpacity(0.6)),
+                          color: context.fg(0.6)),
                     ),
-                    const SizedBox(height: 14),
+                    SizedBox(height: 14),
                     Row(
                       children: [
                         _choice(persist, '松手保留', () {
                           AppSettings.instance.setLongPressMenuPersist(true);
                         }),
-                        const SizedBox(width: 10),
+                        SizedBox(width: 10),
                         _choice(!persist, '松手消失', () {
                           AppSettings.instance.setLongPressMenuPersist(false);
                         }),
@@ -280,23 +281,23 @@ class _SettingsPageState extends State<SettingsPage> {
       GestureDetector(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 9),
           decoration: BoxDecoration(
             color: selected
-                ? const Color(0x220A84FF)
-                : Colors.white.withOpacity(0.08),
+                ? Color(0x220A84FF)
+                : context.fg(0.08),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
                 color: selected
-                    ? const Color(0xFF0A84FF)
-                    : Colors.white.withOpacity(0.15)),
+                    ? Color(0xFF0A84FF)
+                    : context.fg(0.15)),
           ),
           child: Text(label,
               style: TextStyle(
                   fontSize: 13,
                   fontWeight:
                       selected ? FontWeight.w600 : FontWeight.w400,
-                  color: Colors.white)),
+                  color: context.fg(1))),
         ),
       );
 
@@ -311,78 +312,78 @@ class _SettingsPageState extends State<SettingsPage> {
               final latest = log.entries.take(2).toList();
               return LiquidGlass(
                 radius: 22,
-                padding: const EdgeInsets.all(20),
+                padding: EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.article_outlined,
-                            size: 18, color: Colors.white70),
-                        const SizedBox(width: 8),
-                        const Text('运行与消息日志',
-                            style: TextStyle(fontSize: 15, color: Colors.white)),
-                        const Spacer(),
+                        Icon(Icons.article_outlined,
+                            size: 18, color: context.fg(0.70)),
+                        SizedBox(width: 8),
+                        Text('运行与消息日志',
+                            style: TextStyle(fontSize: 15, color: context.fg(1))),
+                        Spacer(),
                         Container(
-                          padding: const EdgeInsets.symmetric(
+                          padding: EdgeInsets.symmetric(
                               horizontal: 8, vertical: 2),
                           decoration: BoxDecoration(
                             color: log.engineState == '运行中'
-                                ? const Color(0x2200C2A8)
-                                : const Color(0x22FF6B6B),
+                                ? Color(0x2200C2A8)
+                                : Color(0x22FF6B6B),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(log.engineState,
-                              style: const TextStyle(
-                                  fontSize: 10.5, color: Colors.white)),
+                              style: TextStyle(
+                                  fontSize: 10.5, color: context.fg(1))),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    SizedBox(height: 10),
                     Text(
                       '通知权限 ${_access ? "已开启" : "未开启"} · 收到 ${log.received} · 判为日程 ${log.detected} · 已添加 ${log.extracted} · 失败 ${log.failed}',
                       style: TextStyle(
                           fontSize: 12.5,
                           height: 1.5,
-                          color: Colors.white.withOpacity(0.6)),
+                          color: context.fg(0.6)),
                     ),
                     if (log.lastEventAt != null)
                       Padding(
-                        padding: const EdgeInsets.only(top: 4),
+                        padding: EdgeInsets.only(top: 4),
                         child: Text(
                           '最近事件 ${log.lastEventAt.toString().substring(11, 19)}',
                           style: TextStyle(
                               fontSize: 11.5,
-                              color: Colors.white.withOpacity(0.45)),
+                              color: context.fg(0.45)),
                         ),
                       ),
                     if (latest.isEmpty)
                       Padding(
-                        padding: const EdgeInsets.only(top: 12),
+                        padding: EdgeInsets.only(top: 12),
                         child: Text('还没有消息。收到通知或在主页输入消息后会显示在这里。',
                             style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.white.withOpacity(0.45))),
+                                color: context.fg(0.45))),
                       ),
                     for (final e in latest)
                       Padding(
-                        padding: const EdgeInsets.only(top: 10),
+                        padding: EdgeInsets.only(top: 10),
                         child: Row(
                           children: [
                             Text(e.time.toString().substring(11, 19),
                                 style: TextStyle(
                                     fontSize: 11,
-                                    color: Colors.white.withOpacity(0.45))),
-                            const SizedBox(width: 8),
+                                    color: context.fg(0.45))),
+                            SizedBox(width: 8),
                             Text(e.stage,
                                 style: TextStyle(
                                     fontSize: 12,
                                     color: e.tone == LogTone.good
-                                        ? const Color(0xFF00C2A8)
+                                        ? Color(0xFF00C2A8)
                                         : e.tone == LogTone.bad
-                                            ? const Color(0xFFFF6B6B)
-                                            : Colors.white70)),
-                            const SizedBox(width: 8),
+                                            ? Color(0xFFFF6B6B)
+                                            : context.fg(0.70))),
+                            SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 e.message,
@@ -390,13 +391,13 @@ class _SettingsPageState extends State<SettingsPage> {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                     fontSize: 12,
-                                    color: Colors.white.withOpacity(0.6)),
+                                    color: context.fg(0.6)),
                               ),
                             ),
                           ],
                         ),
                       ),
-                    const SizedBox(height: 14),
+                    SizedBox(height: 14),
                     _actionButton('查看日志', () {
                       Navigator.of(context).push(GlassPageRoute(
                         page: LogPage(
@@ -420,7 +421,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _sectionTitle('关于'),
           LiquidGlass(
             radius: 22,
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -436,36 +437,36 @@ class _SettingsPageState extends State<SettingsPage> {
       );
 
   Widget _sectionTitle(String s) => Padding(
-        padding: const EdgeInsets.only(left: 6, bottom: 10),
+        padding: EdgeInsets.only(left: 6, bottom: 10),
         child: Text(s,
             style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: Colors.white.withOpacity(0.55))),
+                color: context.fg(0.55))),
       );
 
   Widget _actionButton(String label, VoidCallback onTap) => LiquidGlass(
         radius: 14,
         tint: 0.28,
         blur: 10,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+        padding: EdgeInsets.symmetric(horizontal: 18, vertical: 10),
         onTap: onTap,
         child: Text(label,
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: Colors.white)),
+                color: context.fg(1))),
       );
 
   Widget _kv(String k, String v) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
+        padding: EdgeInsets.symmetric(vertical: 5),
         child: Row(
           children: [
             Text(k,
                 style: TextStyle(
-                    fontSize: 13.5, color: Colors.white.withOpacity(0.6))),
-            const Spacer(),
-            Text(v, style: const TextStyle(fontSize: 13.5, color: Colors.white)),
+                    fontSize: 13.5, color: context.fg(0.6))),
+            Spacer(),
+            Text(v, style: TextStyle(fontSize: 13.5, color: context.fg(1))),
           ],
         ),
       );

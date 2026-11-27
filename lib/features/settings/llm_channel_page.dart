@@ -5,12 +5,13 @@ import '../../core/theme/liquid_glass.dart';
 import '../../data/models/llm_channel.dart';
 import '../../data/repositories/channel_repository.dart';
 import '../../services/llm/llm_client.dart';
+import '../../core/theme/app_theme.dart';
 
 /// 「添加 / 编辑渠道」页 —— 液态玻璃版，支持自定义协议、Base URL、Key、请求头、模型
 class LlmChannelPage extends StatefulWidget {
   final ChannelRepository repository;
   final LlmChannel? existing;
-  const LlmChannelPage({super.key, required this.repository, this.existing});
+  LlmChannelPage({super.key, required this.repository, this.existing});
 
   @override
   State<LlmChannelPage> createState() => _LlmChannelPageState();
@@ -54,7 +55,7 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
     _baseUrl = TextEditingController(text: e?.baseUrl ?? '');
     _apiKey = TextEditingController(text: e?.apiKey ?? '');
     _protocol = e?.protocol ?? LlmProtocol.openai;
-    _models = List.of(e?.models ?? const []);
+    _models = List.of(e?.models ?? []);
     _selectedModel = e?.selectedModel;
     if (e != null) {
       e.headers.forEach((k, v) => _headers.add(_HeaderRow(k, v)));
@@ -130,27 +131,27 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
               _topBar(),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
                   children: [
                     _sectionLabel('基本信息'),
                     _card([
                       _fieldLabel('名称'),
                       _field(_name, hint: '比如：我的网关'),
-                      const SizedBox(height: 16),
+                      SizedBox(height: 16),
                       _fieldLabel('兼容协议'),
-                      const SizedBox(height: 8),
+                      SizedBox(height: 8),
                       _protocolSelector(),
                     ]),
-                    const SizedBox(height: 18),
+                    SizedBox(height: 18),
                     _sectionLabel('连接'),
                     _card([
                       _fieldLabel('Base URL'),
                       _field(_baseUrl, hint: 'https://api.example.com/v1'),
-                      const SizedBox(height: 16),
+                      SizedBox(height: 16),
                       Row(
                         children: [
                           _fieldLabel('API Key'),
-                          const Spacer(),
+                          Spacer(),
                           GestureDetector(
                             onTap: () async {
                               final data =
@@ -159,7 +160,7 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
                                 setState(() => _apiKey.text = data!.text!);
                               }
                             },
-                            child: const Text('粘贴',
+                            child: Text('粘贴',
                                 style: TextStyle(
                                     fontSize: 13, color: Color(0xFF0A84FF))),
                           ),
@@ -174,25 +175,25 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
                                     ? Icons.visibility_off_rounded
                                     : Icons.visibility_rounded,
                                 size: 18,
-                                color: Colors.white54),
+                                color: context.fg(0.54)),
                             onPressed: () =>
                                 setState(() => _obscure = !_obscure),
                           )),
                     ]),
-                    const SizedBox(height: 14),
+                    SizedBox(height: 14),
                     _headersSection(),
-                    const SizedBox(height: 18),
+                    SizedBox(height: 18),
                     _sectionLabel('模型'),
                     _card([
                       _fetchRow(),
                       if (_fetchError != null) ...[
-                        const SizedBox(height: 10),
+                        SizedBox(height: 10),
                         Text(_fetchError!,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 12.5, color: Color(0xFFFF6B6B))),
                       ],
                       if (_models.isNotEmpty) ...[
-                        const SizedBox(height: 14),
+                        SizedBox(height: 14),
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
@@ -201,10 +202,10 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
                               .toList(growable: false),
                         ),
                       ],
-                      const SizedBox(height: 10),
+                      SizedBox(height: 10),
                       _manualAddRow(),
                     ]),
-                    const SizedBox(height: 28),
+                    SizedBox(height: 28),
                     _saveButton(),
                   ],
                 ),
@@ -217,46 +218,46 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
   }
 
   Widget _topBar() => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+        padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
         child: Row(
           children: [
             LiquidGlass(
               radius: 18,
               blur: 14,
-              padding: const EdgeInsets.all(9),
+              padding: EdgeInsets.all(9),
               onTap: () => Navigator.of(context).pop(),
-              child: const Icon(Icons.arrow_back_ios_new_rounded,
-                  size: 16, color: Colors.white),
+              child: Icon(Icons.arrow_back_ios_new_rounded,
+                  size: 16, color: context.fg(1)),
             ),
-            const SizedBox(width: 14),
+            SizedBox(width: 14),
             Text(widget.existing == null ? '添加渠道' : '编辑渠道',
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 26, fontWeight: FontWeight.w700,
-                    color: Colors.white)),
+                    color: context.fg(1))),
           ],
         ),
       );
 
   Widget _sectionLabel(String s) => Padding(
-        padding: const EdgeInsets.only(left: 6, bottom: 10),
+        padding: EdgeInsets.only(left: 6, bottom: 10),
         child: Text(s,
             style: TextStyle(
                 fontSize: 13,
-                color: Colors.white.withOpacity(0.55),
+                color: context.fg(0.55),
                 fontWeight: FontWeight.w600)),
       );
 
   Widget _card(List<Widget> children) => LiquidGlass(
         radius: 24,
-        padding: const EdgeInsets.all(18),
+        padding: EdgeInsets.all(18),
         child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: children),
       );
 
   Widget _fieldLabel(String s) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: EdgeInsets.only(bottom: 8),
         child: Text(s,
-            style: const TextStyle(fontSize: 14, color: Colors.white)),
+            style: TextStyle(fontSize: 14, color: context.fg(1))),
       );
 
   Widget _field(TextEditingController c,
@@ -264,20 +265,20 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
       TextField(
         controller: c,
         obscureText: obscure,
-        style: const TextStyle(color: Colors.white, fontSize: 14),
+        style: TextStyle(color: context.fg(1), fontSize: 14),
         decoration: InputDecoration(
           hintText: hint,
           hintStyle:
-              TextStyle(color: Colors.white.withOpacity(0.3), fontSize: 13),
+              TextStyle(color: context.fg(0.3), fontSize: 13),
           filled: true,
-          fillColor: Colors.white.withOpacity(0.06),
+          fillColor: context.fg(0.06),
           suffixIcon: suffix,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide.none,
           ),
           contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         ),
       );
 
@@ -286,27 +287,27 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
       children: LlmProtocol.values.map((p) {
         final active = _protocol == p;
         return Padding(
-          padding: const EdgeInsets.only(right: 8),
+          padding: EdgeInsets.only(right: 8),
           child: GestureDetector(
             onTap: () => setState(() => _protocol = p),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: Duration(milliseconds: 180),
               padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
                 color: active
-                    ? Colors.white.withOpacity(0.22)
-                    : Colors.white.withOpacity(0.05),
+                    ? context.fg(0.22)
+                    : context.fg(0.05),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
                     color: active
-                        ? Colors.white.withOpacity(0.55)
-                        : Colors.white.withOpacity(0.12)),
+                        ? context.fg(0.55)
+                        : context.fg(0.12)),
               ),
               child: Text(p.label,
                   style: TextStyle(
                       fontSize: 13.5,
-                      color: active ? Colors.white : Colors.white60,
+                      color: active ? context.fg(1) : context.fg(0.60),
                       fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
             ),
           ),
@@ -320,26 +321,26 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
       children: [
         LiquidGlass(
           radius: 20,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+          padding: EdgeInsets.symmetric(horizontal: 18, vertical: 6),
           onTap: () => setState(() => _showHeaders = !_showHeaders),
           child: Row(
             children: [
-              const Text('请求头（可选）',
-                  style: TextStyle(fontSize: 14.5, color: Colors.white)),
-              const Spacer(),
+              Text('请求头（可选）',
+                  style: TextStyle(fontSize: 14.5, color: context.fg(1))),
+              Spacer(),
               Icon(
                   _showHeaders
                       ? Icons.keyboard_arrow_up_rounded
                       : Icons.keyboard_arrow_down_rounded,
-                  color: Colors.white54),
+                  color: context.fg(0.54)),
             ],
           ),
         ),
         if (_showHeaders) ...[
-          const SizedBox(height: 10),
+          SizedBox(height: 10),
           LiquidGlass(
             radius: 20,
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(16),
             child: Column(
               children: [
                 for (int i = 0; i < _headers.length; i++) ...[
@@ -347,26 +348,26 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
                     children: [
                       Expanded(
                           child: _field(_headers[i].key, hint: 'Header')),
-                      const SizedBox(width: 8),
+                      SizedBox(width: 8),
                       Expanded(
                           child: _field(_headers[i].value, hint: 'Value')),
                       IconButton(
-                        icon: const Icon(Icons.remove_circle_outline,
-                            size: 18, color: Colors.white54),
+                        icon: Icon(Icons.remove_circle_outline,
+                            size: 18, color: context.fg(0.54)),
                         onPressed: () => setState(() {
                           _headers.removeAt(i).dispose();
                         }),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  SizedBox(height: 8),
                 ],
                 Align(
                   alignment: Alignment.centerLeft,
                   child: GestureDetector(
                     onTap: () =>
                         setState(() => _headers.add(_HeaderRow())),
-                    child: const Text('+ 添加一行',
+                    child: Text('+ 添加一行',
                         style:
                             TextStyle(fontSize: 13, color: Color(0xFF0A84FF))),
                   ),
@@ -386,16 +387,16 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
             child: Row(
               children: [
                 _loadingModels
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white70))
-                    : const Icon(Icons.download_rounded,
-                        size: 20, color: Colors.white),
-                const SizedBox(width: 10),
+                            strokeWidth: 2, color: context.fg(0.70)))
+                    : Icon(Icons.download_rounded,
+                        size: 20, color: context.fg(1)),
+                SizedBox(width: 10),
                 Text(_loadingModels ? '获取中…' : '获取模型',
-                    style: const TextStyle(fontSize: 15, color: Colors.white)),
+                    style: TextStyle(fontSize: 15, color: context.fg(1))),
               ],
             ),
           ),
@@ -407,33 +408,33 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
     return GestureDetector(
       onTap: () => setState(() => _selectedModel = m),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
           color: active
-              ? const Color(0xFF0A84FF).withOpacity(0.30)
-              : Colors.white.withOpacity(0.06),
+              ? Color(0xFF0A84FF).withOpacity(0.30)
+              : context.fg(0.06),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
               color: active
-                  ? const Color(0xFF0A84FF)
-                  : Colors.white.withOpacity(0.12)),
+                  ? Color(0xFF0A84FF)
+                  : context.fg(0.12)),
         ),
         child: Text(m,
             style: TextStyle(
                 fontSize: 12.5,
-                color: active ? Colors.white : Colors.white70)),
+                color: active ? context.fg(1) : context.fg(0.70))),
       ),
     );
   }
 
   Widget _manualAddRow() => Row(
         children: [
-          const Icon(Icons.add_rounded, size: 20, color: Colors.white70),
-          const SizedBox(width: 8),
+          Icon(Icons.add_rounded, size: 20, color: context.fg(0.70)),
+          SizedBox(width: 8),
           Expanded(
             child: _field(_manualModel, hint: '手动添加模型名，如 gpt-4o-mini'),
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: 8),
           GestureDetector(
             onTap: () {
               final m = _manualModel.text.trim();
@@ -448,7 +449,7 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
                 _manualModelError = null;
               });
             },
-            child: const Text('添加',
+            child: Text('添加',
                 style: TextStyle(fontSize: 13, color: Color(0xFF0A84FF))),
           ),
         ],
@@ -460,20 +461,20 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
           radius: 18,
           tint: 0.30,
           blur: 16,
-          padding: const EdgeInsets.symmetric(vertical: 16),
+          padding: EdgeInsets.symmetric(vertical: 16),
           onTap: _saving ? null : _save,
           child: Center(
             child: _saving
-                ? const SizedBox(
+                ? SizedBox(
                     width: 20,
                     height: 20,
                     child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white))
-                : const Text('保存',
+                        strokeWidth: 2, color: context.fg(1)))
+                : Text('保存',
                     style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
-                        color: Colors.white)),
+                        color: context.fg(1))),
           ),
         ),
       );

@@ -337,7 +337,8 @@ class _SpecularBorderPainter extends CustomPainter {
 /// 折射与色散只在高频内容上可见，纯渐变背景看不出边缘压缩环；
 /// 这层几乎不改变观感，但给折射着色器提供了可采样的纹理。
 class _BackdropDetailPainter extends CustomPainter {
-  const _BackdropDetailPainter();
+  final bool dark;
+  const _BackdropDetailPainter({this.dark = true});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -351,7 +352,7 @@ class _BackdropDetailPainter extends CustomPainter {
       }
     }
     final dot = Paint()
-      ..color = const Color(0x07FFFFFF)
+      ..color = dark ? const Color(0x07FFFFFF) : const Color(0x0A141821)
       ..strokeWidth = 2.0
       ..strokeCap = ui.StrokeCap.round;
     // 一次 drawPoints，避免上千次 drawCircle
@@ -359,7 +360,7 @@ class _BackdropDetailPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _BackdropDetailPainter old) => false;
+  bool shouldRepaint(covariant _BackdropDetailPainter old) => old.dark != dark;
 }
 
 /// 静态极简背景：干净的深空渐变 + 极淡高频点阵 + 暗角。
@@ -441,17 +442,22 @@ class _GlassBackgroundState extends State<GlassBackground>
     super.dispose();
   }
 
-  /// 静态背景层：干净渐变 + 极淡点阵 + 暗角。
-  /// 没有漂移光晕、没有 ImageFiltered、没有动画参数 —— 只渲染一次。
+  /// 静态背景层：干净渐变 + 极淡点阵 + 暗角（深浅色自适应）。
+  /// 只渲染一次，无任何常驻动画。
   Widget get _bgLayer {
+    final dark = context.isDark;
     return DecoratedBox(
-      decoration: const BoxDecoration(gradient: AppTheme.backgroundGradient),
+      decoration: BoxDecoration(
+        gradient: dark
+            ? AppTheme.backgroundGradient
+            : AppTheme.backgroundGradientLight,
+      ),
       child: Stack(
         children: [
           // 高频细节（供折射采样；纯渐变看不出边缘压缩环）
           Positioned.fill(
             child: IgnorePointer(
-              child: CustomPaint(painter: const _BackdropDetailPainter()),
+              child: CustomPaint(painter: _BackdropDetailPainter(dark: dark)),
             ),
           ),
           // 暗角：制造纵深，同时压住四角让视线居中
@@ -464,7 +470,7 @@ class _GlassBackgroundState extends State<GlassBackground>
                     radius: 1.2,
                     colors: [
                       Colors.transparent,
-                      Colors.black.withOpacity(0.38),
+                      Colors.black.withOpacity(dark ? 0.38 : 0.14),
                     ],
                     stops: const [0.5, 1.0],
                   ),

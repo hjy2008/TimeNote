@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_settings.dart';
+import 'app_theme.dart';
 
 /// 上下文菜单项
 class GlassMenuItem {
@@ -15,7 +16,7 @@ class GlassMenuItem {
   /// 「松手后保留」模式下点击菜单项时触发
   final VoidCallback? onTap;
 
-  const GlassMenuItem({
+  GlassMenuItem({
     required this.icon,
     required this.label,
     this.destructive = false,
@@ -99,7 +100,7 @@ class _GlassMenu extends StatefulWidget {
   final List<GlassMenuItem> items;
   final bool below;
 
-  const _GlassMenu({
+  _GlassMenu({
     required this.rect,
     required this.items,
     required this.below,
@@ -119,7 +120,7 @@ class _GlassMenuState extends State<_GlassMenu>
     super.initState();
     GlassMenu._state = this;
     _pop = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 240))
+        vsync: this, duration: Duration(milliseconds: 240))
       ..forward();
   }
 
@@ -199,19 +200,19 @@ class _GlassMenuState extends State<_GlassMenu>
         filter: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.10),
+            color: context.fg(0.10),
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.white.withOpacity(0.22)),
+            border: Border.all(color: context.fg(0.22)),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withOpacity(0.45),
                 blurRadius: 36,
-                offset: const Offset(0, 16),
+                offset: Offset(0, 16),
               ),
             ],
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: GlassMenu.pad),
+            padding: EdgeInsets.symmetric(vertical: GlassMenu.pad),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -230,7 +231,7 @@ class _GlassMenuState extends State<_GlassMenu>
 
   Widget _item(GlassMenuItem item, int i) {
     final active = i == _hover;
-    final color = item.destructive ? const Color(0xFFFF6B6B) : Colors.white;
+    final color = item.destructive ? Color(0xFFFF6B6B) : context.fg(1);
     return GestureDetector(
       // 「松手后保留」模式下点击菜单项触发动作并收起
       onTap: () {
@@ -240,19 +241,19 @@ class _GlassMenuState extends State<_GlassMenu>
         item.onTap?.call();
       },
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: GlassMenu.pad),
+        padding: EdgeInsets.symmetric(horizontal: GlassMenu.pad),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 90),
+          duration: Duration(milliseconds: 90),
           decoration: BoxDecoration(
             color:
-                active ? Colors.white.withOpacity(0.18) : Colors.transparent,
+                active ? context.fg(0.18) : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
             children: [
-              const SizedBox(width: 12),
+              SizedBox(width: 12),
               Icon(item.icon, size: 18, color: color),
-              const SizedBox(width: 12),
+              SizedBox(width: 12),
               Text(
                 item.label,
                 style: TextStyle(

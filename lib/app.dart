@@ -22,7 +22,9 @@ class TasksApp extends StatelessWidget {
     return MaterialApp(
       title: '日程',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark(),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: ThemeMode.system,
       home: HomePage(
         repository: repository,
         channelRepository: channelRepository,
