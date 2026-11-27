@@ -75,6 +75,12 @@ class ScheduleNotificationListener : NotificationListenerService() {
         }
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        // 画面没打开、但系统把监听服务绑起来时也启动守护（进程活着就一直巡检）
+        ListenerWatchdog.start(this)
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         connected = true

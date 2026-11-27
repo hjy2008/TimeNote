@@ -36,6 +36,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // App 运行期间持续巡检通知监听服务，未连接就自动重连直到成功
+        ListenerWatchdog.start(applicationContext)
         handleOpenNotificationAccess(intent)
     }
 
