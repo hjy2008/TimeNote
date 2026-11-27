@@ -222,16 +222,19 @@ class _LogPageState extends State<LogPage> {
   Widget _kv(String k, String v) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(k,
-                style: TextStyle(
-                    fontSize: 13.5, color: Colors.white.withOpacity(0.6))),
-            const Spacer(),
-            Flexible(
+            SizedBox(
+              width: 128,
+              child: Text(k,
+                  style: TextStyle(
+                      fontSize: 13.5,
+                      color: Colors.white.withOpacity(0.6))),
+            ),
+            Expanded(
               child: Text(v,
-                  textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13.5, color: Colors.white)),
+                  style: const TextStyle(
+                      fontSize: 13.5, color: Colors.white)),
             ),
           ],
         ),
