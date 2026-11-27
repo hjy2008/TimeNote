@@ -35,6 +35,15 @@
             android:name=".PriorityActionReceiver"
             android:exported="false" />
 
+        <!-- App 更新完成后自动重绑通知监听（部分 ROM 更新后需要手动开关一次通知使用权） -->
+        <receiver
+            android:name=".PackageReplacedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- 通知监听服务：用户需在系统设置里手动授予「通知使用权」 -->
         <service
             android:name=".ScheduleNotificationListener"

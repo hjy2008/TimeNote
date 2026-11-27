@@ -26,7 +26,14 @@ Color _toneColor(_Tone tone) => switch (tone) {
 class MessageGuardPage extends StatefulWidget {
   final MessageGuardController? controller;
 
-  const MessageGuardPage({super.key, this.controller});
+  /// 自动重连后等待系统绑定生效、再刷新状态的时长（测试里设为 0）
+  final Duration healDelay;
+
+  const MessageGuardPage({
+    super.key,
+    this.controller,
+    this.healDelay = const Duration(milliseconds: 1200),
+  });
 
   @override
   State<MessageGuardPage> createState() => _MessageGuardPageState();
@@ -37,11 +44,14 @@ class _MessageGuardPageState extends State<MessageGuardPage>
   late final MessageGuardController _c =
       widget.controller ?? MessageGuardController.instance;
 
+  /// 正在请求系统重绑通知监听（按钮文案用）
+  bool _healing = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _c.load();
+    _refresh(autoHeal: true);
   }
 
   @override
@@ -53,7 +63,29 @@ class _MessageGuardPageState extends State<MessageGuardPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // 从系统设置页返回：重新查询（后台白名单变化能立刻反映）
-    if (state == AppLifecycleState.resumed) _c.load();
+    if (state == AppLifecycleState.resumed) _refresh(autoHeal: true);
+  }
+
+  Future<void> _refresh({bool autoHeal = false}) async {
+    await _c.load();
+    if (!mounted || !autoHeal) return;
+    await _healListener();
+  }
+
+  /// 已授权但监听没连上（App 更新后常见）：请求原生 requestRebind，
+  /// 稍等再重查一次状态；不用让用户自己去开关通知使用权。
+  Future<void> _healListener() async {
+    if (_healing) return;
+    if (!_c.notificationAccess || _c.listenerConnected) return;
+    setState(() => _healing = true);
+    try {
+      await _c.rebindListener();
+      await Future<void>.delayed(widget.healDelay);
+      if (!mounted) return;
+      await _c.load();
+    } finally {
+      if (mounted) setState(() => _healing = false);
+    }
   }
 
   Future<void> _run(Future<bool> Function() action) async {
@@ -170,7 +202,7 @@ class _MessageGuardPageState extends State<MessageGuardPage>
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  _c.load();
+                  _refresh(autoHeal: true);
                 },
                 child: Padding(
                   padding: const EdgeInsets.all(4),
@@ -207,7 +239,10 @@ class _MessageGuardPageState extends State<MessageGuardPage>
           Text(
             allReady
                 ? '消息通道已畅通：重启手机或清理后台后，也能继续接收通知。'
-                : '还有 $missing 项没开。后台被冻结或手机重启后，时笺可能收不到通知。',
+                : _c.notificationAccess && !_c.listenerConnected
+                    ? '通知使用权已授权，但监听服务还没连上（App 更新后常见）。'
+                        '已自动请求系统重连，稍等几秒刷新。'
+                    : '还有 $missing 项没开。后台被冻结或手机重启后，时笺可能收不到通知。',
             style: TextStyle(
                 fontSize: 12.5, height: 1.5, color: context.fg(0.6)),
           ),
@@ -218,15 +253,49 @@ class _MessageGuardPageState extends State<MessageGuardPage>
 
   // ── 四张开关卡片 ──
 
-  Widget _notificationTile(BuildContext context) => _tile(
+  Widget _notificationTile(BuildContext context) {
+    final access = _c.notificationAccess;
+    final ready = access && _c.listenerConnected;
+    final tone = !access ? _Tone.bad : (ready ? _Tone.good : _Tone.warn);
+    final status = !access ? '未开启' : (ready ? '已开启' : '未连接');
+    final subtitle = !access
+        ? '读取其他 App 的通知内容，时笺的核心权限'
+        : ready
+            ? '读取其他 App 的通知内容，时笺的核心权限'
+            : '已授权，但系统还没把监听服务连上（App 更新后常见）';
+    final Widget action;
+    if (!access) {
+      action = _action(context, '去授权', () => _run(_c.openNotificationAccess));
+    } else if (!ready) {
+      action = _action(
         context,
-        icon: Icons.notifications_active_rounded,
-        title: '通知使用权',
-        subtitle: '读取其他 App 的通知内容，时笺的核心权限',
-        tone: _c.notificationAccess ? _Tone.good : _Tone.bad,
-        status: _c.notificationAccess ? '已开启' : '未开启',
-        action: _action(context, '去授权', () => _run(_c.openNotificationAccess)),
+        _healing ? '正在重连…' : '重新连接',
+        () async {
+          HapticFeedback.selectionClick();
+          await _healListener();
+        },
       );
+    } else {
+      action = _doneRow(context, '监听服务已连接');
+    }
+    return _tile(
+      context,
+      icon: Icons.notifications_active_rounded,
+      title: '通知使用权',
+      subtitle: subtitle,
+      tone: tone,
+      status: status,
+      action: action,
+      extra: access && !ready
+          ? _link(
+              context,
+              key: const ValueKey('guard-notification-settings'),
+              label: '去系统设置',
+              onTap: () => _run(_c.openNotificationAccess),
+            )
+          : null,
+    );
+  }
 
   Widget _batteryTile(BuildContext context) => _tile(
         context,
@@ -432,9 +501,10 @@ class _MessageGuardPageState extends State<MessageGuardPage>
             _hintLine(context, '通知使用权', '没有它，时笺读不到任何通知。'),
             _hintLine(context, '后台白名单', '系统不会为了省电把时笺冻结。'),
             _hintLine(context, '自启动 / 关联启动', '重启或清理后台后，通知监听能自动恢复。'),
+            _hintLine(context, 'App 更新后', '监听没连上会自动请求系统重连；仍不行就把通知使用权关掉再打开。'),
             const SizedBox(height: 10),
             Text(
-              '系统不提供自启动 / 关联启动的查询接口，这两项由你自己确认；后台白名单是实时检测的。',
+              '系统不提供自启动 / 关联启动的查询接口，这两项由你自己确认；后台白名单与监听连接是实时检测的。',
               style: TextStyle(
                   fontSize: 11.5, height: 1.5, color: context.fg(0.5)),
             ),

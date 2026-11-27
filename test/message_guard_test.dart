@@ -7,6 +7,10 @@ import 'package:tasks_flutter/services/background/message_guard.dart';
 /// 「消息保障」的假原生实现：记录调用、可动态改状态
 class _MockNative {
   bool notificationAccess = true;
+  bool listenerConnected = true;
+
+  /// rebindListener 是否能把监听「连上」（false 用于模拟 ROM 不响应重绑）
+  bool rebindConnects = true;
   bool batteryWhitelisted = false;
   String manufacturer = 'Xiaomi';
   final List<String> calls = <String>[];
@@ -16,9 +20,14 @@ class _MockNative {
     if (call.method == 'getState') {
       return <String, Object?>{
         'notificationAccess': notificationAccess,
+        'listenerConnected': listenerConnected,
         'batteryWhitelisted': batteryWhitelisted,
         'manufacturer': manufacturer,
       };
+    }
+    if (call.method == 'rebindListener') {
+      if (rebindConnects) listenerConnected = true;
+      return true;
     }
     return true;
   }
@@ -63,7 +72,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
-      home: MessageGuardPage(controller: controller),
+      home: MessageGuardPage(controller: controller, healDelay: Duration.zero),
     ));
     await tester.pumpAndSettle();
   }
@@ -183,5 +192,61 @@ void main() {
     expect(find.text('已确认'), findsOneWidget);
     expect(find.text('撤销确认'), findsOneWidget);
     expect(find.textContaining('2/4'), findsOneWidget);
+  });
+
+  test('load：解析监听连接状态（授权还在但系统没重绑）', () async {
+    installMock();
+    native.listenerConnected = false;
+    final c = _controller(native, <String, String>{});
+    await c.load();
+
+    expect(c.notificationAccess, isTrue);
+    expect(c.listenerConnected, isFalse);
+    expect(c.notificationReady, isFalse);
+  });
+
+  test('重新连接调用原生 rebindListener', () async {
+    installMock();
+    native.listenerConnected = false;
+    final c = _controller(native, <String, String>{});
+    await c.load();
+    native.calls.clear();
+
+    expect(await c.rebindListener(), isTrue);
+    expect(native.calls, <String>['rebindListener']);
+  });
+
+  testWidgets('授权在但监听未连接：页面显示未连接并自动重连', (tester) async {
+    installMock();
+    native.listenerConnected = false;
+    final c = _controller(native, <String, String>{});
+    await pumpGuard(tester, c);
+
+    // 进入页面自动 requestRebind，假原生把监听连上后状态刷新为已开启
+    expect(native.calls, contains('rebindListener'));
+    expect(find.text('已开启'), findsOneWidget);
+    expect(find.text('监听服务已连接'), findsOneWidget);
+    expect(find.text('未连接'), findsNothing);
+  });
+
+  testWidgets('自动重连失败时显示「重新连接」，手动重试成功后恢复', (tester) async {
+    installMock();
+    native.listenerConnected = false;
+    native.rebindConnects = false;
+    final c = _controller(native, <String, String>{});
+    await pumpGuard(tester, c);
+
+    expect(find.text('未连接'), findsOneWidget);
+    expect(find.text('重新连接'), findsOneWidget);
+    expect(find.textContaining('已自动请求系统重连'), findsOneWidget);
+
+    // 用户在系统里放行（或 ROM 第二次响应）后手动重试
+    native.rebindConnects = true;
+    await tester.tap(find.text('重新连接'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已开启'), findsOneWidget);
+    expect(find.text('监听服务已连接'), findsOneWidget);
+    expect(find.text('未连接'), findsNothing);
   });
 }

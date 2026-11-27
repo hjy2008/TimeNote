@@ -182,7 +182,11 @@ class _SettingsPageState extends State<SettingsPage> {
             builder: (context, _) {
               final guard = MessageGuardController.instance;
               final ready = guard.readyCount;
-              final color = guard.allReady ? Color(0xFF00C2A8) : Color(0xFFFF9F0A);
+              final listenerLost =
+                  guard.notificationAccess && !guard.listenerConnected;
+              final color = listenerLost
+                  ? Color(0xFFFF6B6B)
+                  : (guard.allReady ? Color(0xFF00C2A8) : Color(0xFFFF9F0A));
               return GlassCard(
                 radius: 22,
                 padding: EdgeInsets.all(20),
@@ -207,16 +211,21 @@ class _SettingsPageState extends State<SettingsPage> {
                             color: color.withOpacity(0.14),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: Text('$ready/${MessageGuardController.totalCount} 已就绪',
+                          child: Text(
+                              listenerLost
+                                  ? '监听未连接'
+                                  : '$ready/${MessageGuardController.totalCount} 已就绪',
                               style: TextStyle(fontSize: 10.5, color: color)),
                         ),
                       ],
                     ),
                     SizedBox(height: 8),
                     Text(
-                      guard.allReady
-                          ? '自启动、关联启动、后台白名单都已开启，重启或清理后台后也不容易漏消息。'
-                          : '自启动 / 关联启动 / 后台白名单还没开全；手机清理后台后，时笺可能收不到通知。',
+                      listenerLost
+                          ? '通知使用权开着，但系统还没连上监听服务（App 更新后常见）；进消息保障中心会自动重连。'
+                          : guard.allReady
+                              ? '自启动、关联启动、后台白名单都已开启，重启或清理后台后也不容易漏消息。'
+                              : '自启动 / 关联启动 / 后台白名单还没开全；手机清理后台后，时笺可能收不到通知。',
                       style: TextStyle(
                           fontSize: 12.5,
                           height: 1.5,

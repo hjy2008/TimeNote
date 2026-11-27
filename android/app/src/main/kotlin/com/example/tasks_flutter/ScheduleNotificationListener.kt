@@ -31,6 +31,16 @@ class ScheduleNotificationListener : NotificationListenerService() {
         @Volatile
         var eventSink: EventChannel.EventSink? = null
 
+        /**
+         * 系统是否真的把监听服务连上了。
+         *
+         * App 更新 / 进程被回收后，授权可能还在但系统没重绑——[ListenerRebinder]
+         * 靠这个标记判断要不要 requestRebind，页面也用它显示「监听已连接 / 未连接」。
+         */
+        @Volatile
+        var connected: Boolean = false
+            private set
+
         private val main = Handler(Looper.getMainLooper())
 
         /// Flutter 侧挂上 / 摘掉 EventChannel；挂上时先补发积压通知
@@ -63,6 +73,24 @@ class ScheduleNotificationListener : NotificationListenerService() {
                 }
             }
         }
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        connected = true
+        // 记下来「用户授权过」，App 更新后若授权被系统清掉可据此提醒
+        ListenerRebinder.markGranted(this)
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        connected = false
+        // 授权还在但系统断开了监听：下次 App 前台恢复 / 更新完成时自动重绑
+    }
+
+    override fun onDestroy() {
+        connected = false
+        super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {

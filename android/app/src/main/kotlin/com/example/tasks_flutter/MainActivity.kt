@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -20,6 +21,11 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
 
+    companion object {
+        /// 点「更新后需要重新开启通知使用权」通知时带上的标记，进入 App 后直接跳授权页
+        const val EXTRA_OPEN_NOTIFICATION_ACCESS = "open_notification_access"
+    }
+
     private val eventChannelName = "tasks_flutter/notifications"
     private val methodChannelName = "tasks_flutter/notification_methods"
 
@@ -27,6 +33,37 @@ class MainActivity : FlutterActivity() {
 
     private var methodChannel: MethodChannel? = null
     private var appliedReceiver: BroadcastReceiver? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleOpenNotificationAccess(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOpenNotificationAccess(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 已授权但监听没连上（App 更新后常见）：静默请求系统重绑，用户不用再去开关一次
+        ListenerRebinder.healIfNeeded(this)
+    }
+
+    /** 从「通知使用权被关闭」提醒通知进来时，直接打开系统授权页 */
+    private fun handleOpenNotificationAccess(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATION_ACCESS, false) != true) return
+        intent.removeExtra(EXTRA_OPEN_NOTIFICATION_ACCESS)
+        try {
+            startActivity(
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+            // 打开失败时留在 App 内，「消息保障」页有手动入口
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

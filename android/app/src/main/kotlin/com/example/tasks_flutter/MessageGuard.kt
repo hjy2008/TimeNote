@@ -34,6 +34,7 @@ object MessageGuard {
                 "getState" -> result.success(state(activity))
                 "openNotificationAccessSettings" ->
                     result.success(start(activity, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)))
+                "rebindListener" -> result.success(ListenerRebinder.healIfNeeded(activity, force = true))
                 "requestBatteryWhitelist" ->
                     result.success(requestBatteryWhitelist(activity))
                 "openAutoStartSettings" -> result.success(openAutoStart(activity))
@@ -51,6 +52,8 @@ object MessageGuard {
 
     private fun state(context: Context): Map<String, Any> = hashMapOf(
         "notificationAccess" to hasNotificationAccess(context),
+        // 授权开着但监听没连上（App 更新后常见）：页面据此显示「未连接 / 重新连接」
+        "listenerConnected" to ListenerRebinder.isConnected(),
         "batteryWhitelisted" to isIgnoringBatteryOptimizations(context),
         "manufacturer" to Build.MANUFACTURER.orEmpty(),
         "brand" to Build.BRAND.orEmpty(),
@@ -58,15 +61,10 @@ object MessageGuard {
     )
 
     private fun hasNotificationAccess(context: Context): Boolean {
-        val enabled = Settings.Secure.getString(
-            context.contentResolver,
-            "enabled_notification_listeners"
-        ).orEmpty()
-        if (enabled.isEmpty()) return false
-        val own = ComponentName(context, ScheduleNotificationListener::class.java)
-        return enabled.split(":").any {
-            it == own.flattenToString() || it.startsWith("${context.packageName}/")
-        }
+        val access = ListenerRebinder.hasNotificationAccess(context)
+        // 顺手记录「用户授权过」，供下次更新后判断授权是否被系统清掉
+        if (access) ListenerRebinder.markGranted(context)
+        return access
     }
 
     private fun isIgnoringBatteryOptimizations(context: Context): Boolean {

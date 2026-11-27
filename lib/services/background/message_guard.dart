@@ -13,6 +13,10 @@ import '../../data/local/app_database.dart';
 ///
 /// 自启动 / 关联启动 Android 没有查询接口（各厂商只在安全中心里给开关），
 /// 所以本地记录「用户已确认」；后台白名单与通知使用权是实时查询的。
+///
+/// 另外：通知使用权「授权还在但系统没重绑」（App 更新后常见，表现为收不到通知）
+/// 时，[rebindListener] 会让原生层 requestRebind 自动重连，不需要用户去系统设置
+/// 把开关关掉再打开。
 class MessageGuardController extends ChangeNotifier {
   MessageGuardController({
     MethodChannel? channel,
@@ -41,6 +45,15 @@ class MessageGuardController extends ChangeNotifier {
   bool batteryWhitelisted = false;
   bool autoStartConfirmed = false;
   bool associateStartConfirmed = false;
+
+  /// 系统是否真的把通知监听服务连上了。
+  ///
+  /// App 更新后可能「授权还在，但系统没重绑」——这时通知一条都收不到，
+  /// 需要 requestRebind 让系统重新绑定（见原生 ListenerRebinder）。
+  bool listenerConnected = false;
+
+  /// 通知使用权是否真正生效：已授权 + 监听服务已连接
+  bool get notificationReady => notificationAccess && listenerConnected;
 
   /// 小写厂商名（如 xiaomi / huawei），用于页面底部给对应设置路径提示
   String manufacturer = '';
@@ -78,6 +91,7 @@ class MessageGuardController extends ChangeNotifier {
       }
       channelAvailable = true;
       notificationAccess = state['notificationAccess'] == true;
+      listenerConnected = state['listenerConnected'] == true;
       batteryWhitelisted = state['batteryWhitelisted'] == true;
       manufacturer =
           (state['manufacturer'] as String? ?? '').trim().toLowerCase();
@@ -110,6 +124,20 @@ class MessageGuardController extends ChangeNotifier {
   Future<bool> openAssociateStart() => _open('openAssociateStartSettings');
 
   Future<bool> openAppDetails() => _open('openAppDetailsSettings');
+
+  /// 已授权但监听未连接时，请求系统重新绑定通知监听服务。
+  ///
+  /// 返回是否真的发起了重绑（未授权 / 已连接 / 刚试过 会返回 false）。
+  Future<bool> rebindListener() async {
+    try {
+      return await _channel.invokeMethod<bool>('rebindListener') ?? false;
+    } on MissingPluginException {
+      channelAvailable = false;
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<bool> _open(String method) async {
     try {
