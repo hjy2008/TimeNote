@@ -107,7 +107,8 @@ tasks-flutter/
 │   └── vocab.txt                            # 词表
 ├── test/
 │   ├── fixtures/tokenizer_cases.json        # Python 生成的分词基准
-│   └── tokenizer_test.dart                  # 分词器对齐测试
+│   ├── tokenizer_test.dart                  # 分词器对齐测试
+│   └── swipe_actions_test.dart              # ★右滑完成 / 左滑删除 手势回归测试
 └── tools/
     ├── export_onnx.py                       # 模型导出 + 数值验证
     └── verify_onnx.py                       # 独立验证已导出模型
@@ -153,6 +154,7 @@ tasks-flutter/
 - **卡片质感（GlassCard）**：半透明填充（深浅色自适应）+ 细描边 + 轻投影；无模糊、无折射、无着色器，渲染开销极低。
 - **背景**：纯静态——深浅色渐变 + 极淡点阵 + 暗角，零动画、零离屏捕获，空闲时 GPU 负载为 0。
 - **长按菜单（GlassMenu）**：干净卡片菜单，图标 + 文案 + 分隔线，划过高亮 + 触觉刻度，轻微回弹弹出；支持「松手保留 / 松手消失」两种模式（设置页可切换）。
+- **列表滑动操作（SwipeActions）**：右滑露出绿色「标记完成 / 取消完成」条、过阈值松手切换（触觉反馈 + 卡片弹性回弹）；左滑露出红色「删除」条、过阈值松手滑出淡出 + 高度收缩补位后删除。拖动 1:1 跟手、超过条宽带阻尼、未过阈值回弹、快速轻甩可触发；点击已展开的行先归位；操作条只画在卡片让出的空隙里，避免半透明卡片透出底色。方向固定，不提供对调。
 - **AI 输入面板生长动画**：点击右下角新建按钮，输入面板从按钮的矩形**长出**——裁剪区域从按钮矩形插值生长到整个面板（圆角同步放大），内容淡入 + 轻微放大，关闭时反向收回按钮。
 - **平滑过渡**：`GlassPageRoute` 页面转场（淡入+上滑+微缩放+纵深）、`FadeSlideIn` 卡片错峰入场。
 - **主题切换**：设置 → 外观 → 浅色 / 深色 / 跟随系统，SQLite 持久化、即时生效。
@@ -196,6 +198,17 @@ python tools/export_onnx.py \
   --out assets/models/structbert_zeroshot.onnx
 python tools/verify_onnx.py        # 独立验证
 ```
+
+### 7.4 测试
+
+```bash
+flutter analyze          # 要求 error 数为 0（info/warning 不阻塞）
+flutter test             # 分词器对齐 + 滑动操作手势回归
+```
+
+> Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
+> 需给 `$FLUTTER/bin/cache/artifacts/engine/linux-arm64/` 补一个空实现的 `libvk_swiftshader.so`，
+> 并以 `LD_LIBRARY_PATH=<该目录> flutter test` 运行。具体步骤见 `sop.md` §7。
 
 ---
 
