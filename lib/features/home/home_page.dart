@@ -4,7 +4,6 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/animations.dart';
 import '../../core/theme/liquid_glass.dart';
-import '../../data/models/raw_notification.dart';
 import '../../data/repositories/channel_repository.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../services/background/notification_pipeline.dart';
@@ -227,14 +226,7 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
       );
       return;
     }
-    pipeline.handle(RawNotification(
-      id: 'manual_${DateTime.now().microsecondsSinceEpoch}',
-      packageName: 'manual',
-      appName: '手动输入',
-      title: '手动输入',
-      text: text,
-      receivedAt: DateTime.now(),
-    ));
+    pipeline.handleManual(text);
     Navigator.of(context).pop();
     messenger.showSnackBar(
       const SnackBar(content: Text('已提交分析，判定与结果见 设置 → 日志')),

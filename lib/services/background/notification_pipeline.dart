@@ -70,6 +70,29 @@ class NotificationPipeline {
     }
   }
 
+  /// 手动输入：跳过本地模型置信度判定，直接交给 LLM 提取
+  Future<void> handleManual(String text) async {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    final notif = RawNotification(
+      id: 'manual_${DateTime.now().microsecondsSinceEpoch}',
+      packageName: 'manual',
+      appName: '手动输入',
+      title: t,
+      text: '',
+      receivedAt: DateTime.now(),
+    );
+    _emit(PipelineEvent(PipelineStage.received, notif));
+    _emit(PipelineEvent(PipelineStage.extracting, notif));
+    final item = await _extractor.extract(notif.copyWith(score: 1.0));
+    if (item != null) {
+      await _repository.add(item);
+      _emit(PipelineEvent(PipelineStage.extracted, notif, item: item));
+    } else {
+      _emit(PipelineEvent(PipelineStage.failed, notif));
+    }
+  }
+
   void _emit(PipelineEvent e) {
     if (!_events.isClosed) _events.add(e);
   }

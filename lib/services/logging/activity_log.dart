@@ -116,7 +116,7 @@ class ActivityLog extends ChangeNotifier {
           message: notif.fullText,
           stage: '已添加日程',
           detail: e.item?.title ?? '',
-          confidence: e.item?.confidence ?? e.score,
+          confidence: e.score,
           tone: LogTone.good,
         ));
         break;
