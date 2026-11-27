@@ -4,6 +4,7 @@ import '../../core/theme/animations.dart';
 import '../../core/theme/liquid_glass.dart';
 import '../../data/models/llm_channel.dart';
 import '../../data/repositories/channel_repository.dart';
+import '../../services/llm/llm_client.dart';
 import 'llm_channel_page.dart';
 
 /// 大模型渠道列表
@@ -133,6 +134,8 @@ class LlmChannelsPage extends StatelessWidget {
                 if (!active)
                   _pill('设为当前', () => repository.setActive(c.id)),
                 const Spacer(),
+                _pill('测试', () => _testChannel(context, c)),
+                const SizedBox(width: 8),
                 _pill('删除', () async {
                   await repository.remove(c.id);
                 }, danger: true),
@@ -142,6 +145,29 @@ class LlmChannelsPage extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// 对单个渠道发送「你好」测试，结果用 SnackBar 展示（不影响其它渠道）
+  Future<void> _testChannel(BuildContext context, LlmChannel channel) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('正在测试「你好」…'),
+        duration: Duration(seconds: 1),
+      ),
+    );
+    try {
+      final reply = await LlmClient(channel).complete(
+        system: '请简短回复。',
+        user: '你好',
+      );
+      if (!context.mounted) return;
+      final short = reply.length > 80 ? '${reply.substring(0, 80)}…' : reply;
+      messenger.showSnackBar(SnackBar(content: Text('测试成功：$short')));
+    } catch (e) {
+      if (!context.mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text('测试失败：$e')));
+    }
   }
 
   Widget _pill(String label, VoidCallback onTap, {bool danger = false}) =>

@@ -219,9 +219,10 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
     final pipeline = widget.pipeline;
+    final messenger = ScaffoldMessenger.of(context);
     if (pipeline == null) {
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(content: Text('分析管线尚未就绪，请稍后再试')),
       );
       return;
@@ -235,7 +236,7 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
       receivedAt: DateTime.now(),
     ));
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
+    messenger.showSnackBar(
       const SnackBar(content: Text('已提交分析，判定与结果见 设置 → 日志')),
     );
   }
