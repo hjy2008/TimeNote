@@ -67,6 +67,29 @@ class ScheduleNotifier {
     }
   }
 
+  /// 提取失败提醒：后台收到「判定为日程」的通知但大模型没提取成功时发出来，
+  /// 提示用户回 App 查看日志或手动补录（无通知权限时静默并申请一次权限）。
+  Future<void> notifyExtractFailed({
+    required String source,
+    required String title,
+    String? reason,
+  }) async {
+    final safeTitle =
+        title.length > 80 ? '${title.substring(0, 80)}…' : title;
+    try {
+      final shown = await _channel.invokeMethod<bool>('showExtractFailed', {
+        'source': source,
+        'title': safeTitle,
+        'reason': reason ?? '渠道未配置或请求失败',
+      });
+      if (shown != true) await _requestPermissionOnce();
+    } on MissingPluginException {
+      // 测试 / 非 Android 环境：没有原生实现，忽略
+    } catch (_) {
+      // 失败提醒本身失败不应影响主流程
+    }
+  }
+
   /// 调原生发通知，返回是否真的发出（null = 通道不可用）
   Future<bool?> _post(ScheduleItem item) async {
     return _channel.invokeMethod<bool>('showScheduleAdded', {

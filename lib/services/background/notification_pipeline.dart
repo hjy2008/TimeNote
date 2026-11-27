@@ -21,7 +21,11 @@ class PipelineEvent {
   final RawNotification notification;
   final double? score;
   final ScheduleItem? item;
-  const PipelineEvent(this.stage, this.notification, {this.score, this.item});
+
+  /// 失败原因（仅 failed 阶段有值，用于日志与失败通知）
+  final String? reason;
+  const PipelineEvent(this.stage, this.notification,
+      {this.score, this.item, this.reason});
 }
 
 /// 通知处理管线：Tier1 本地模型置信度判定 → Tier2 LLM 提取
@@ -66,7 +70,8 @@ class NotificationPipeline {
       _emit(PipelineEvent(PipelineStage.extracted, notif,
           score: result.score, item: item));
     } else {
-      _emit(PipelineEvent(PipelineStage.failed, notif, score: result.score));
+      _emit(PipelineEvent(PipelineStage.failed, notif,
+          score: result.score, reason: _extractor.lastError));
     }
   }
 
@@ -90,7 +95,8 @@ class NotificationPipeline {
       await _repository.add(item);
       _emit(PipelineEvent(PipelineStage.extracted, notif, item: item));
     } else {
-      _emit(PipelineEvent(PipelineStage.failed, notif));
+      _emit(PipelineEvent(PipelineStage.failed, notif,
+          reason: _extractor.lastError));
     }
     return item;
   }

@@ -140,7 +140,7 @@ class ActivityLog extends ChangeNotifier {
           source: notif.appName,
           message: notif.fullText,
           stage: '提取失败',
-          detail: '渠道未配置或请求失败',
+          detail: e.reason ?? '渠道未配置或请求失败',
           confidence: e.score,
           tone: LogTone.bad,
         ));

@@ -14,6 +14,9 @@ import 'llm_client.dart';
 class ScheduleExtractor {
   final LlmClient? Function() clientProvider;
 
+  /// 最近一次提取失败的原因（成功时为 null；用于日志和「提取失败」通知）
+  String? lastError;
+
   ScheduleExtractor(this.clientProvider);
 
   static String _system(DateTime now) => '''
@@ -32,17 +35,24 @@ class ScheduleExtractor {
 规则：相对时间（如“周五”“本周日”“明天”）基于当前时间换算为具体日期；时间缺失则 start_time 置 null。
 优先级不需要模型判断：识别出的日程一律默认「一般（蓝）」，由用户在 App 内手动调整。''';
 
-  /// 返回 null 表示并非日程或调用失败
+  /// 返回 null 表示并非日程或调用失败（原因见 [lastError]）
   Future<ScheduleItem?> extract(RawNotification notif) async {
+    lastError = null;
     try {
       final client = clientProvider();
-      if (client == null) return null;
+      if (client == null) {
+        lastError = '未配置可用的大模型渠道';
+        return null;
+      }
       final content = await client.complete(
         system: _system(DateTime.now()),
         user: notif.fullText,
       );
       final j = _parseJson(content);
-      if (j['is_schedule'] == false) return null;
+      if (j['is_schedule'] == false) {
+        lastError = '大模型判断这条不是日程';
+        return null;
+      }
       return ScheduleItem.fromLlmJson(
         j,
         id: notif.id,
@@ -50,7 +60,10 @@ class ScheduleExtractor {
         rawText: notif.fullText,
         confidence: notif.score ?? 0,
       );
-    } catch (_) {
+    } catch (e) {
+      final text = e.toString();
+      lastError =
+          '调用大模型失败：${text.length > 80 ? '${text.substring(0, 80)}…' : text}';
       return null;
     }
   }

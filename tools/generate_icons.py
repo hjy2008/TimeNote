@@ -4,11 +4,13 @@
 设计元素：蓝紫渐变底 + 白色便签卡 + 蓝色表盘（时间）+ 红色通知圆点（通知驱动）。
 - 设计源（带底）：assets/branding/app_icon.svg
 - 自适应图标前景（透明底）：assets/branding/app_icon_foreground.svg
+- 通知小图标（纯白剪影）：assets/branding/notification_icon.svg
 - 输出：android/app/src/main/res/
     mipmap-{m,h,x,xx,xxx}dpi/ic_launcher.png           传统图标 48~192px
     mipmap-{m,h,x,xx,xxx}dpi/ic_launcher_foreground.png 自适应前景 108~432px
     mipmap-anydpi-v26/ic_launcher.xml
     drawable/ic_launcher_background.xml
+    drawable-{m,h,x,xx,xxx}dpi/ic_stat_schedule.png     通知状态栏小图标 24~96px
 
 依赖：rsvg-convert（Ubuntu: apt-get install librsvg2-bin）。
 用法：python3 tools/generate_icons.py
@@ -27,6 +29,7 @@ BRAND = ROOT / "assets/branding"
 DENSITIES = {"mdpi": 1.0, "hdpi": 1.5, "xhdpi": 2.0, "xxhdpi": 3.0, "xxxhdpi": 4.0}
 LEGACY_DP = 48
 FOREGROUND_DP = 108
+NOTIFICATION_DP = 24
 
 # 图形本体（1024 画布坐标，绕 (512,512) 逆时针 7° 摆放）
 GLYPH = """
@@ -86,6 +89,15 @@ FOREGROUND_SVG = f"""<svg xmlns="http://www.w3.org/2000/svg" width="1024" height
 </svg>
 """
 
+# 通知状态栏小图标：纯白剪影（系统会按状态栏深浅单色着色）
+# 便签卡外框 + 表盘圆环 + 指针，与 App 图标同一视觉家族。
+NOTIFICATION_SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M7.4 2.4h9.2a5 5 0 0 1 5 5v9.2a5 5 0 0 1-5 5H7.4a5 5 0 0 1-5-5V7.4a5 5 0 0 1 5-5Z M12 5.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M12 7.1a4.9 4.9 0 1 0 0 9.8 4.9 4.9 0 0 0 0-9.8Z M12 8.9a3.1 3.1 0 1 1 0 6.2 3.1 3.1 0 0 1 0-6.2Z"/>
+  <path fill="#FFFFFF" d="M10.8 9.1h2.4v3.2l2.3 1.45-1.15 1.75-3.55-2.25V9.1Z"/>
+</svg>
+"""
+
 ADAPTIVE_XML = """<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ic_launcher_background" />
@@ -126,25 +138,36 @@ def main() -> int:
     BRAND.mkdir(parents=True, exist_ok=True)
     (BRAND / "app_icon.svg").write_text(FULL_SVG, encoding="utf-8")
     (BRAND / "app_icon_foreground.svg").write_text(FOREGROUND_SVG, encoding="utf-8")
+    (BRAND / "notification_icon.svg").write_text(NOTIFICATION_SVG, encoding="utf-8")
 
     preview = ROOT / "build" / "icon_preview.png"
     preview.parent.mkdir(parents=True, exist_ok=True)
     render(FULL_SVG, preview, 512)
+    render(NOTIFICATION_SVG, ROOT / "build" / "notification_icon_preview.png", 192)
 
     for density, scale in DENSITIES.items():
         d = RES / f"mipmap-{density}"
         render(FULL_SVG, d / "ic_launcher.png", round(LEGACY_DP * scale))
         render(FOREGROUND_SVG, d / "ic_launcher_foreground.png",
                round(FOREGROUND_DP * scale))
+        # 通知状态栏小图标（24dp 各密度），系统按状态栏颜色单色着色
+        render(NOTIFICATION_SVG,
+               RES / f"drawable-{density}" / "ic_stat_schedule.png",
+               round(NOTIFICATION_DP * scale))
 
     (RES / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
     (RES / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text(ADAPTIVE_XML, encoding="utf-8")
     (RES / "drawable").mkdir(parents=True, exist_ok=True)
     (RES / "drawable" / "ic_launcher_background.xml").write_text(BACKGROUND_XML, encoding="utf-8")
+    # 2.10.0：通知图标从旧日历矢量图换成品牌剪影 PNG，旧的矢量文件不再使用
+    legacy = RES / "drawable" / "ic_stat_schedule.xml"
+    if legacy.exists():
+        legacy.unlink()
 
     print(f"已生成：{preview}")
-    print(f"已写入 SVG：{BRAND / 'app_icon.svg'} / app_icon_foreground.svg")
+    print(f"已写入 SVG：{BRAND / 'app_icon.svg'} / app_icon_foreground.svg / notification_icon.svg")
     print(f"已写入 mipmap：{', '.join(DENSITIES)} + anydpi-v26")
+    print(f"已写入通知小图标：drawable-{{{','.join(DENSITIES)}}}/ic_stat_schedule.png")
     return 0
 
 

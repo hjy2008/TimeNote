@@ -172,4 +172,41 @@ void main() {
 
     expect(applied['x'], SchedulePriority.medium);
   });
+
+  test('提取失败时发「日程提取失败」通知：带来源 / 标题 / 原因', () async {
+    MethodCall? captured;
+    mockHandler = (call) async {
+      captured = call;
+      return true;
+    };
+
+    await ScheduleNotifier.instance.notifyExtractFailed(
+      source: '微信',
+      title: '周五 19:00 饺子文化节 鸿博园三楼',
+      reason: '未配置可用的大模型渠道',
+    );
+
+    expect(captured, isNotNull);
+    expect(captured!.method, 'showExtractFailed');
+    final args = captured!.arguments as Map;
+    expect(args['source'], '微信');
+    expect(args['title'], contains('饺子文化节'));
+    expect(args['reason'], '未配置可用的大模型渠道');
+  });
+
+  test('提取失败通知发不出去时也自动申请一次通知权限', () async {
+    var requestCount = 0;
+    mockHandler = (call) async {
+      if (call.method == 'showExtractFailed') return false;
+      if (call.method == 'requestNotificationPermission') {
+        requestCount++;
+        return false;
+      }
+      return null;
+    };
+
+    await ScheduleNotifier.instance.notifyExtractFailed(
+        source: '短信', title: '明天下午三点开会');
+    expect(requestCount, 1);
+  });
 }

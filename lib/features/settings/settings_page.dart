@@ -11,9 +11,11 @@ import '../../services/background/message_guard.dart';
 import '../../services/background/notification_bridge.dart';
 import '../../services/background/notification_pipeline.dart';
 import '../../services/logging/activity_log.dart';
+import '../../services/update/update_service.dart';
 import 'llm_channels_page.dart';
 import 'log_page.dart';
 import 'message_guard_page.dart';
+import 'update_dialog.dart';
 import '../../core/theme/app_theme.dart';
 
 /// 设置页：阈值、通知权限、大模型渠道、日志、关于
@@ -32,19 +34,54 @@ class SettingsPage extends StatefulWidget {
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver {
   double _threshold = AppConstants.scheduleThreshold;
   final _bridge = NotificationBridge();
   bool _access = false;
 
+  /// 「发送通知」权限（Android 13+ 的 POST_NOTIFICATIONS）
+  bool _postPermission = true;
+  bool _postPermissionKnown = false;
+
   @override
   void initState() {
     super.initState();
-    _bridge.isNotificationAccessEnabled().then((v) {
-      if (mounted) setState(() => _access = v);
-    });
+    WidgetsBinding.instance.addObserver(this);
+    _refreshPermissions();
     // 消息保障摘要：进设置页时顺手刷新（后台白名单可能刚从系统里改过）
     MessageGuardController.instance.load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 从系统设置 / 权限弹窗回来：重新查一遍授权状态
+    if (state == AppLifecycleState.resumed) _refreshPermissions();
+  }
+
+  Future<void> _refreshPermissions() async {
+    final access = await _bridge.isNotificationAccessEnabled();
+    final post = await _bridge.hasPostNotificationPermission();
+    if (!mounted) return;
+    setState(() {
+      _access = access;
+      _postPermission = post;
+      _postPermissionKnown = true;
+    });
+  }
+
+  Future<void> _requestPostPermission() async {
+    final granted = await _bridge.requestPostNotificationPermission();
+    if (!mounted) return;
+    setState(() {
+      _postPermission = granted;
+      _postPermissionKnown = true;
+    });
   }
 
   @override
@@ -73,6 +110,8 @@ class _SettingsPageState extends State<SettingsPage> {
               FadeSlideIn(delay: Duration(milliseconds: 190), child: _themeSection()),
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 190), child: _logSection()),
+              SizedBox(height: 18),
+              FadeSlideIn(delay: Duration(milliseconds: 215), child: _updateSection()),
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 240), child: _aboutSection()),
             ],
@@ -166,6 +205,59 @@ class _SettingsPageState extends State<SettingsPage> {
                     await _bridge.openNotificationAccessSettings();
                   } catch (_) {}
                 }),
+              ],
+            ),
+          ),
+          SizedBox(height: 12),
+          // 「发送通知」：Android 13+ 需要单独申请，否则「成功添加日程 / 提取失败」提醒发不出去
+          GlassCard(
+            radius: 22,
+            padding: EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text('发送通知',
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: context.fg(1))),
+                    Spacer(),
+                    if (_postPermissionKnown)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: (_postPermission
+                                  ? const Color(0xFF00C2A8)
+                                  : const Color(0xFFFF9F0A))
+                              .withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          _postPermission ? '已开启' : '未开启',
+                          style: TextStyle(
+                              fontSize: 10.5,
+                              color: _postPermission
+                                  ? const Color(0xFF00C2A8)
+                                  : const Color(0xFFFF9F0A)),
+                        ),
+                      ),
+                  ],
+                ),
+                SizedBox(height: 6),
+                Text(
+                  '「成功添加日程」「日程提取失败」提醒需要它；Android 13 及以上要单独申请。',
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.5,
+                      color: context.fg(0.6)),
+                ),
+                if (!_postPermission) ...[
+                  SizedBox(height: 14),
+                  _actionButton('申请通知权限', _requestPostPermission),
+                ],
               ],
             ),
           ),
@@ -598,6 +690,109 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ));
                     }),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      );
+
+  /// 软件更新：自动检查开关、当前状态、手动检查入口
+  Widget _updateSection() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('软件更新'),
+          ListenableBuilder(
+            listenable:
+                Listenable.merge([UpdateService.instance, AppSettings.instance]),
+            builder: (context, _) {
+              final svc = UpdateService.instance;
+              final auto = AppSettings.instance.autoUpdateCheck;
+              final tone = switch (svc.phase) {
+                UpdatePhase.checking => const Color(0xFF0A84FF),
+                UpdatePhase.upToDate => const Color(0xFF00C2A8),
+                UpdatePhase.available => const Color(0xFFFF9F0A),
+                UpdatePhase.downloading => const Color(0xFF0A84FF),
+                UpdatePhase.downloaded => const Color(0xFFFF9F0A),
+                UpdatePhase.failed => const Color(0xFFFF6B6B),
+                UpdatePhase.idle => context.fg(0.35),
+              };
+              final status = switch (svc.phase) {
+                UpdatePhase.checking => '正在检查更新…',
+                UpdatePhase.upToDate =>
+                  '已是最新版本 ${AppConstants.appVersion}',
+                UpdatePhase.available =>
+                  '发现新版本 ${svc.release?.version ?? ''}',
+                UpdatePhase.downloading =>
+                  '正在下载 ${(svc.progress * 100).toStringAsFixed(0)}%',
+                UpdatePhase.downloaded => '新版本已下载，待安装',
+                UpdatePhase.failed => svc.message ?? '检查失败',
+                UpdatePhase.idle => '当前版本 ${AppConstants.appVersion}',
+              };
+              return GlassCard(
+                radius: 22,
+                padding: EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.system_update_alt_rounded,
+                            size: 18, color: context.fg(0.70)),
+                        SizedBox(width: 8),
+                        Text('版本 ${AppConstants.appVersion}',
+                            style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: context.fg(1))),
+                        Spacer(),
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: tone,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 8),
+                    Text(status,
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.5,
+                            color: context.fg(0.6))),
+                    SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Text('自动检查更新',
+                            style: TextStyle(
+                                fontSize: 14, color: context.fg(0.9))),
+                        Spacer(),
+                        Switch(
+                          value: auto,
+                          onChanged: (v) =>
+                              AppSettings.instance.setAutoUpdateCheck(v),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      '启动时静默检查 GitHub 发布（每 24 小时最多一次），发现新版本自动弹窗；安装包经 gh-proxy.org 镜像下载并校验签名。',
+                      style: TextStyle(
+                          fontSize: 12,
+                          height: 1.5,
+                          color: context.fg(0.55)),
+                    ),
+                    SizedBox(height: 14),
+                    _actionButton(
+                      svc.phase == UpdatePhase.downloading
+                          ? '查看下载进度'
+                          : svc.hasUpdate
+                              ? '去更新'
+                              : '检查更新',
+                      () => showUpdateDialog(context),
+                    ),
                   ],
                 ),
               );

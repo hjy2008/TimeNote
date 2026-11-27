@@ -43,4 +43,25 @@ class NotificationBridge {
       return false;
     }
   }
+
+  /// 是否已授权「发送通知」（Android 13+ 的 POST_NOTIFICATIONS；更早系统直接 true）
+  Future<bool> hasPostNotificationPermission() async {
+    try {
+      return await _methods.invokeMethod<bool>('hasNotificationPermission') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 申请「发送通知」权限，等用户在系统弹窗里点完再返回真实结果
+  Future<bool> requestPostNotificationPermission() async {
+    try {
+      return await _methods
+              .invokeMethod<bool>('requestNotificationPermission') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
 }
