@@ -33,7 +33,8 @@ void main() {
     vec2 uv = frag / max(uSize, vec2(1.0));
     vec2 p = frag - 0.5 * uSize;
     vec2 halfSize = 0.5 * uSize;
-    vec2 inner = halfSize - vec2(uRadius);
+    // b = 半尺寸（圆角向内收）；写成 halfSize - uRadius 会让小控件整个落在盒外
+    vec2 inner = halfSize;
 
     float d = sdRoundBox(p, inner, uRadius);
     float inside = smoothstep(1.5, -1.5, d);

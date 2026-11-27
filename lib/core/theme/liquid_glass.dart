@@ -45,6 +45,9 @@ class LiquidGlass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final borderRadius = BorderRadius.circular(radius);
+    // 折射模式下玻璃本体自己会做染色 + 饱和度，白色洗底要大幅下调，
+    // 否则奶白盖住折射，看起来就是一块磨砂塑料而不是玻璃。
+    final bodyTint = refract ? tint * 0.35 : tint;
 
     Widget glass = ClipRRect(
       borderRadius: borderRadius,
@@ -68,8 +71,8 @@ class LiquidGlass extends StatelessWidget {
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      Colors.white.withOpacity(tint),
-                      Colors.white.withOpacity(tint * 0.22),
+                      Colors.white.withOpacity(bodyTint),
+                      Colors.white.withOpacity(bodyTint * 0.22),
                     ],
                   ),
                 ),

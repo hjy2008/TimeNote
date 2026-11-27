@@ -55,7 +55,10 @@ void main() {
     vec2 frag = FlutterFragCoord().xy;
     vec2 p = frag - 0.5 * uSize;
     vec2 halfSize = 0.5 * uSize;
-    vec2 inner = halfSize - vec2(uRadius);
+    // 注意：sdRoundBox(p, b, r) 的 b 就是半尺寸（圆角向内收），
+    // 不能写成 halfSize - uRadius，否则整块玻璃会内缩一个圆角半径，
+    // 小控件（FAB / 胶囊）会整个落到盒外，着色器完全不生效。
+    vec2 inner = halfSize;
 
     float d = sdRoundBox(p, inner, uRadius);
     float inside = smoothstep(1.5, -1.5, d);
@@ -115,7 +118,7 @@ void main() {
     float glowIn = clamp((-d - 1.0) / 2.0, 0.0, 1.0);
     float glow = glowIn *
         pow(clamp(1.0 - (-d - 3.0) / bandW, 0.0, 1.0), 1.5) * inside;
-    float specular = hair * 0.70 * (lobeF + lobeB) + glow * 0.10 * lobeF;
+    float specular = hair * 1.05 * (lobeF + lobeB) + glow * 0.22 * lobeF;
 
     // ── 保留极低权重的流动光带 / 扫光 / 颗粒，维持「活」的观感 ──
     vec2 uvn = frag / max(uSize, vec2(1.0));
@@ -127,6 +130,9 @@ void main() {
     col += vec3(specular + sheen * 0.045 + sweep * 0.035 + grain * 0.012);
 
     col = clamp(col, 0.0, 1.0);
-    float a = inside;
+
+    // 边缘完全不透明（压缩环要"实"），内部略透出下层模糊 → 磨砂玻璃感
+    float nearEdge = 1.0 - clamp(-d / max(uBevel, 1.0), 0.0, 1.0);
+    float a = inside * mix(0.88, 1.0, nearEdge);
     fragColor = vec4(col * a, a);   // premultiplied
 }
