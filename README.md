@@ -3,7 +3,7 @@
 > 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 卡片式界面呈现。
 > 全流程低功耗：最耗电的大模型只在「确实是日程」时被调用，本地判定单条仅约 6ms。
 
-> **当前版本：2.10.0**（`2.10.0+14`）。
+> **当前版本：2.10.1**（`2.10.1+15`）。
 > **版本规则**：每新增一个功能，次版本号（第二位）+1（如 2.1.0 → 2.2.0）；每修复一个 bug，修订号（第三位）+1（如 2.1.0 → 2.1.1）；同时有功能与修复时按功能走次版本号；`+` 后的构建号每次发版 +1。
 
 <p align="center">
@@ -197,6 +197,7 @@ tasks-flutter/
 - **成功添加日程通知**：日程成功落库后发一条系统通知——标题固定「成功添加日程」，正文列出该日程的**标题 / 时间 / 地点**（展开可见完整三行），下面带「紧急 / 中等 / 一般」三个按钮，一点就改优先级。点按钮**不会拉起 App**：优先级先写进原生队列，App 运行中立即生效、没运行则下次启动补上；Android 13+ 首次发送会自动申请通知权限，授予后把刚才那条补发出去。
 - **日程提取失败通知（2.10.0）**：通知被本地模型判定为日程、但大模型没提取出结构化信息（未配置渠道 / 请求失败 / 模型认为不是日程）时，发一条「日程提取失败」通知——正文是「来源：内容」，展开能看到**来源 / 内容 / 原因**，点按回到 App 查看日志或把内容手动粘贴重新分析。原因文案来自 `ScheduleExtractor.lastError`，不再只记一句「渠道未配置或请求失败」。
 - **通知图标与权限（2.10.0）**：状态栏小图标从旧日历图形换成与 App 图标同族的品牌剪影（便签卡 + 表盘指针，`assets/branding/notification_icon.svg` → `drawable-*/ic_stat_schedule.png`），通知内大图标直接用新版彩色 App 图标；**设置 → 通知权限** 新增「发送通知」卡片，显示是否已授权并可一键申请（Android 13+ 的 `POST_NOTIFICATIONS`，授权结果会实时刷新）。
+- **通知提示音 + 图标修复 + 测试通知（2.10.1）**：通知渠道改用 `schedule_added_v2` / `schedule_extract_failed_v2`（`IMPORTANCE_HIGH` + 显式默认提示音 + 震动 + 呼吸灯），旧的 `schedule_added` 渠道在启动时删除——Android 渠道创建后声音/级别不可改，只能换新渠道，保证升级后**能听到提示音**；通知大图标改为从应用信息取 Drawable 再画 Bitmap（原来 `BitmapFactory.decodeResource(R.mipmap.ic_launcher)` 在 Android 8+ 解不出自适应图标位图），通知里能看到蓝紫渐变新图标；**设置 → 通知权限** 新增「发送测试通知」按钮，一点即可核对图标 / 提示音 / 权限。
 - **平滑过渡**：`GlassPageRoute` 页面转场（淡入+上滑+微缩放+纵深）、`FadeSlideIn` 卡片错峰入场。
 - **主题切换**：设置 → 外观 → 浅色 / 深色 / 跟随系统，SQLite 持久化、即时生效。
 - **应用内自动更新（2.10.0）**：启动后 3 秒静默检查 GitHub 最新 Release（同一个版本 24 小时内只查一次，可在 **设置 → 软件更新** 关掉或手动检查）；有新版时弹窗列出更新说明与安装包大小，点「立即更新」经 `gh-proxy.org` 镜像下载（直连 GitHub 作兜底），进度条实时显示 MB；下载完先做**签名校验**——包名、版本、签名证书必须与当前应用一致，防止镜像劫持；然后弹出安装提示框：没有「安装未知应用」权限时先跳系统授权页，返回 App 自动继续，有权限就直接拉起系统安装器。点「稍后」的版本不再自动打扰。
@@ -259,7 +260,7 @@ python tools/verify_onnx.py        # 独立验证
 
 ```bash
 flutter analyze          # 要求 error 数为 0（info/warning 不阻塞）
-flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 / 消息保障 / 通知状态条 / 自动更新 / 提取失败原因 / 更新弹窗 共 81 例
+flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 / 消息保障 / 通知状态条 / 自动更新 / 提取失败原因 / 更新弹窗 共 82 例
 ```
 
 > Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
@@ -344,6 +345,11 @@ git push github master:main
 
 ## 8.5 更新日志（近期 git 变更）
 
+- **通知提示音 / 图标修复 + 测试通知（2.10.1）**：
+  - 提示音：通知渠道换新 ID（`schedule_added_v2` / `schedule_extract_failed_v2`），`IMPORTANCE_HIGH` + 显式默认提示音 + 震动 + 呼吸灯；启动时删除旧的 `schedule_added` / `schedule_extract_failed` 渠道（Android 渠道创建后不可修改声音，旧渠道可能被 ROM 建成静音）。
+  - 图标：`setLargeIcon` 改为用 `applicationInfo.loadIcon()` 的 Drawable 绘制 Bitmap（`BitmapFactory.decodeResource` 在 Android 8+ 解不出自适应图标），通知里稳定显示新版彩色图标。
+  - 设置 → 通知权限 新增「发送测试通知」按钮，一键核对新图标 / 提示音 / 权限；新增 `schedule_notifier_test.dart`「showTestNotification」用例（共 82 例）。
+  - 升级：2.10.0 → 2.10.1 同签名可覆盖安装。
 - **应用内自动更新 + 通知体验补全 + 新通知图标（2.10.0）**：
   - **自动更新**：新增 `services/update/`（`UpdateService` + `ApkInstaller` 通道）与原生 `ApkInstaller.kt`——启动后 3 秒静默检查 GitHub 最新 Release（经 `gh-proxy.org` 镜像、失败回退直连，24 小时最多一次），发现新版弹更新弹窗 → 镜像下载（带进度，失败回退直连）→ 校验包名/版本/**签名证书**（防镜像劫持）→ 安装提示框：无「安装未知应用」权限先跳系统授权页、返回 App 自动继续，有权限直接经 FileProvider 拉起系统安装器。「稍后」的版本不再自动打扰；**设置 → 软件更新** 可关自动检查 / 手动检查。manifest 新增 `REQUEST_INSTALL_PACKAGES` 权限、FileProvider（`res/xml/file_paths.xml`）与 `res/drawable-*` 通知图标。
   - **申请发送通知权限**：设置 → 通知权限 新增「发送通知」卡片（Android 13+ `POST_NOTIFICATIONS`），显示已开启/未开启并可一键申请；原生 `requestNotificationPermission` 改为等用户作答后回真实结果，返回 App 自动重查状态。
