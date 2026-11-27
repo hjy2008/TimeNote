@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 import 'app_theme.dart';
 import 'glass_shader.dart';
@@ -21,6 +22,12 @@ import 'refraction.dart';
 /// 按压凝胶：按下时以触点为中心让玻璃「下陷」，折射随之推移、
 /// 下陷边缘聚一圈光；松手用 elasticOut 回弹（允许短暂过冲为负值，
 /// 表面向外鼓一下再落回）。玻璃体本身不再有波浪光带动画。
+///
+/// 交互（iOS 26 Liquid Glass 物理反馈）：
+///   · 点击：圆角随按压增大（被指尖压扁）+ 弹簧缩小回弹 + 触点处的方向性光晕
+///   · 长按：熔化加深、触点实时跟手、控件抬升 1.036× 并投下柔和阴影，
+///     由上层弹出上下文菜单（见 GlassMenu）
+///   · 全程配合 HapticFeedback（轻冲击 / 中冲击 / 选择刻度）
 /// ─────────────────────────────────────────────────────────────
 class LiquidGlass extends StatefulWidget {
   final Widget child;
@@ -32,6 +39,12 @@ class LiquidGlass extends StatefulWidget {
   final bool refract; // 是否启用真实背景折射
   final VoidCallback? onTap;
 
+  // 长按三阶段：触发（传出卡片全局矩形）/ 跟手（全局触点）/ 抬手（全局触点）
+  // 由调用方决定是否弹出 GlassMenu；物理反馈（熔化 + 抬升 + 触觉）在本控件内完成
+  final void Function(Rect globalRect)? onLongPressStart;
+  final void Function(Offset globalPos)? onLongPressMove;
+  final void Function(Offset globalPos)? onLongPressEnd;
+
   const LiquidGlass({
     super.key,
     required this.child,
@@ -42,6 +55,9 @@ class LiquidGlass extends StatefulWidget {
     this.shadow = true,
     this.refract = false,
     this.onTap,
+    this.onLongPressStart,
+    this.onLongPressMove,
+    this.onLongPressEnd,
   });
 
   @override
@@ -51,9 +67,13 @@ class LiquidGlass extends StatefulWidget {
 class _LiquidGlassState extends State<LiquidGlass>
     with SingleTickerProviderStateMixin {
   late final AnimationController _press;
+
+  /// 空间抬升：0..1.12，easeOutBack 会短暂过冲，形成弹簧弹出手感
+  late final AnimationController _lift;
   final GlobalKey _glassKey = GlobalKey();
   Offset _pressPos = const Offset(-9999, -9999);
   bool _down = false;
+  bool _longPress = false;
 
   @override
   void initState() {
@@ -65,28 +85,88 @@ class _LiquidGlassState extends State<LiquidGlass>
       upperBound: 1.30,
       duration: const Duration(milliseconds: 120),
     );
+    _lift = AnimationController(
+      vsync: this,
+      lowerBound: 0,
+      upperBound: 1.12,
+      duration: const Duration(milliseconds: 240),
+    );
   }
 
   @override
   void dispose() {
     _press.dispose();
+    _lift.dispose();
     super.dispose();
   }
 
-  void _onTapDown(TapDownDetails d) {
+  /// 全局触点 → 玻璃局部坐标（Transform.scale 后的真实位置）
+  Offset _toLocal(Offset global) {
+    final ro = _glassKey.currentContext?.findRenderObject();
+    if (ro is RenderBox && ro.hasSize) return ro.globalToLocal(global);
+    return _pressPos;
+  }
+
+  Rect _globalRect() {
     final ro = _glassKey.currentContext?.findRenderObject();
     if (ro is RenderBox && ro.hasSize) {
-      _pressPos = ro.globalToLocal(d.globalPosition);
+      return ro.localToGlobal(Offset.zero) & ro.size;
     }
+    return Rect.zero;
+  }
+
+  void _onTapDown(TapDownDetails d) {
+    _pressPos = _toLocal(d.globalPosition);
     if (!_down) setState(() => _down = true);
+    HapticFeedback.lightImpact();
     _press.animateTo(1.0,
         duration: const Duration(milliseconds: 130),
         curve: Curves.easeOutCubic);
   }
 
   void _onTapEnd() {
-    if (!_down) return;
+    // 长按被识别后 Tap 也会被 reject，此时取消交给长按流程处理
+    if (!_down || _longPress) return;
     setState(() => _down = false);
+    _press.animateTo(0.0,
+        duration: const Duration(milliseconds: 560),
+        curve: Curves.elasticOut);
+  }
+
+  void _onLongPressStart(LongPressStartDetails d) {
+    // Tap 的 cancel 可能比本回调早或晚一步到达，这里统一覆盖成熔化状态
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _down = true;
+      _longPress = true;
+      _pressPos = _toLocal(d.globalPosition);
+    });
+    _press.animateTo(0.95,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic);
+    _lift.animateTo(1.0,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutBack);
+    widget.onLongPressStart?.call(_globalRect());
+  }
+
+  void _onLongPressMove(LongPressMoveUpdateDetails d) {
+    // 跟手熔化：下陷中心实时追着指尖走，玻璃像是被拉成水滴
+    setState(() => _pressPos = _toLocal(d.globalPosition));
+    widget.onLongPressMove?.call(d.globalPosition);
+  }
+
+  void _onLongPressEnd(LongPressEndDetails d) {
+    // 先按当前指尖位置结算菜单（划过即选中），再收回抬升 / 凝胶
+    widget.onLongPressEnd?.call(d.globalPosition);
+    if (!_longPress) return;
+    setState(() {
+      _longPress = false;
+      _down = false;
+    });
+    _lift.animateTo(0.0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic);
     _press.animateTo(0.0,
         duration: const Duration(milliseconds: 560),
         curve: Curves.elasticOut);
@@ -95,7 +175,11 @@ class _LiquidGlassState extends State<LiquidGlass>
   /// 组装玻璃本体。必须在 AnimatedBuilder 内调用，
   /// 否则按压时拿到的还是上一帧的 _press.value / _pressPos。
   Widget _buildGlass() {
-    final borderRadius = BorderRadius.circular(widget.radius);
+    // 点击时圆角随按压力度增大 → 像被指尖压扁；回弹过冲时钳到 0 不反向变尖
+    final squeeze = _press.value.clamp(0.0, 1.0);
+    final radius = widget.radius + 6.0 * squeeze;
+    final borderRadius = BorderRadius.circular(radius);
+    final lift = _lift.value;
     // 折射模式下玻璃本体自己会做染色 + 饱和度，白色洗底要大幅下调，
     // 否则奶白盖住折射，看起来就是一块磨砂塑料而不是玻璃。
     final bodyTint = widget.refract ? widget.tint * 0.35 : widget.tint;
@@ -112,7 +196,7 @@ class _LiquidGlassState extends State<LiquidGlass>
               Positioned.fill(
                 child: IgnorePointer(
                   child: BackgroundRefractionLayer(
-                    radius: widget.radius,
+                    radius: radius,
                     pressPos: _pressPos,
                     press: _press.value,
                   ),
@@ -140,7 +224,7 @@ class _LiquidGlassState extends State<LiquidGlass>
             Positioned.fill(
               child: IgnorePointer(
                 child: CustomPaint(
-                  painter: _SpecularBorderPainter(radius: widget.radius),
+                  painter: _SpecularBorderPainter(radius: radius),
                 ),
               ),
             ),
@@ -149,7 +233,7 @@ class _LiquidGlassState extends State<LiquidGlass>
               Positioned.fill(
                 child: IgnorePointer(
                   child: GlassShaderOverlay(
-                    radius: widget.radius,
+                    radius: radius,
                     pressPos: _pressPos,
                     press: _press.value,
                   ),
@@ -161,14 +245,15 @@ class _LiquidGlassState extends State<LiquidGlass>
     );
 
     if (widget.shadow) {
+      // 长按抬升时阴影同步放大、下移、加深，制造「浮起」的空间层次
       glass = DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: borderRadius,
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.35),
-              blurRadius: 30,
-              offset: const Offset(0, 14),
+              color: Colors.black.withOpacity(0.35 + 0.18 * lift),
+              blurRadius: 30 + 26 * lift,
+              offset: Offset(0, 14 + 10 * lift),
             ),
             BoxShadow(
               color: Colors.white.withOpacity(0.04),
@@ -185,25 +270,30 @@ class _LiquidGlassState extends State<LiquidGlass>
 
   @override
   Widget build(BuildContext context) {
+    final longPress = widget.onLongPressStart != null ||
+        widget.onLongPressMove != null ||
+        widget.onLongPressEnd != null;
     // 不可交互的玻璃没有按压状态，直接返回，不挂任何监听
-    if (widget.onTap == null) return _buildGlass();
+    if (widget.onTap == null && !longPress) return _buildGlass();
 
-    // 按压期间才逐帧重建（凝胶形变）；静止时控制器不变 → 零重建
+    // 只在按压 / 抬升动画期间逐帧重建；静止时两个控制器都不动 → 零重绘
     return AnimatedBuilder(
-      animation: _press,
+      animation: Listenable.merge([_press, _lift]),
       builder: (context, _) {
+        // 点击用弹簧缩小（松手时 press 可短暂为负 → 表面鼓一下再落回）；
+        // 长按抬升系数 0.061 抵消仍在的挤压，净效果≈1.036×
+        final scale = (1.0 - 0.025 * _press.value.clamp(-0.55, 1.0)) *
+            (1.0 + 0.061 * _lift.value);
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapDown: _onTapDown,
           onTapUp: (_) => _onTapEnd(),
           onTapCancel: _onTapEnd,
           onTap: widget.onTap,
-          child: AnimatedScale(
-            scale: _down ? 0.985 : 1.0,
-            duration: const Duration(milliseconds: 140),
-            curve: Curves.easeOutCubic,
-            child: _buildGlass(),
-          ),
+          onLongPressStart: longPress ? _onLongPressStart : null,
+          onLongPressMoveUpdate: longPress ? _onLongPressMove : null,
+          onLongPressEnd: longPress ? _onLongPressEnd : null,
+          child: Transform.scale(scale: scale, child: _buildGlass()),
         );
       },
     );

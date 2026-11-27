@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/animations.dart';
@@ -58,6 +59,12 @@ class HomePage extends StatelessWidget {
                               onTap: () => Navigator.of(context).push(
                                 GlassPageRoute(page: DetailPage(item: item)),
                               ),
+                              onCopy: () => Clipboard.setData(
+                                ClipboardData(text: item.rawText),
+                              ),
+                              onDelete: () {
+                                repository.remove(item.id);
+                              },
                             ),
                           );
                         },

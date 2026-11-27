@@ -134,11 +134,15 @@ void main() {
         pow(clamp(1.0 - (-d - 3.0) / bandW, 0.0, 1.0), 1.5) * inside;
     float specular = hair * 1.05 * (lobeF + lobeB) + glow * 0.22 * lobeF;
 
-    // ── 按压高光：下陷中心提亮 + 下陷边缘一圈聚光 ──
+    // ── 按压高光：下陷中心提亮 + 下陷边缘聚光，沿光线方向偏置 ──
     float k = max(bulge, 0.0);
     float rimR = R * 0.52;
     float pressRim = exp(-pow((pr - rimR) / (R * 0.30), 2.0));
-    float pressLight = (k * 0.10 + k * pressRim * 0.22) * inside;
+    vec2 pdir = pd / max(pr, 1.0);
+    float dirSide = clamp(0.5 + 0.5 * dot(pdir, -L), 0.0, 1.0); // 1 = 朝光源
+    float pressLight = (k * 0.08
+                      + k * pressRim * (0.07 + 0.30 * dirSide)
+                      + k * pow(dirSide, 3.0) * 0.18) * inside;
 
     // ── 颗粒抖动：仅用于打散渐变 banding，是静态噪声，不需要时间维 ──
     float grain = fract(sin(dot(frag, vec2(127.1, 311.7))) * 43758.5453) - 0.5;

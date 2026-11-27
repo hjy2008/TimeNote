@@ -66,12 +66,18 @@ void main() {
                     smoothstep(0.0, 0.5, uv.x * (1.0 - uv.x));
 
     // ── 按压凝胶：按压点玻璃变薄 → 局部提亮，下陷边缘聚一圈光 ──
+    // 方向性光晕：亮斑沿光线方向偏置（朝光源一侧更亮），像指尖折射出的光
     vec2 pd = frag - uPressPos;
     float pr = length(pd);
     float R = 0.60 * min(uSize.x, uSize.y);
     float bulge = uPress * exp(-(pr * pr) / max(R * R, 1.0));
     float pressRim = exp(-pow((pr - R * 0.52) / (R * 0.30), 2.0));
-    float pressGel = (bulge * 0.30 + max(bulge, 0.0) * pressRim * 0.26) * inside;
+    vec2 pdir = pd / max(pr, 1.0);
+    float dirSide = clamp(0.5 + 0.5 * dot(pdir, -L), 0.0, 1.0); // 1 = 朝光源
+    float gel = max(bulge, 0.0);
+    float pressGel = (bulge * 0.24
+                    + gel * pressRim * (0.09 + 0.30 * dirSide)
+                    + gel * pow(dirSide, 3.0) * 0.18) * inside;
 
     // 颗粒抖动：静态噪声，打散渐变 banding（无时间维）
     float grain = hash21(frag * 0.75) - 0.5;
