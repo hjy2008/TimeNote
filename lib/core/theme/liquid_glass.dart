@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -252,39 +251,37 @@ class _BackdropDetailPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const step = 26.0;
+    // 极淡、稀疏的点阵：只为给折射提供可咬合的高频内容。
+    // 太密太亮会显得「花哨」，也会在玻璃里看出噪点。
+    const step = 40.0;
     final points = <Offset>[];
-    for (double y = 12; y < size.height; y += step) {
-      for (double x = 12; x < size.width; x += step) {
+    for (double y = 16; y < size.height; y += step) {
+      for (double x = 16; x < size.width; x += step) {
         points.add(Offset(x, y));
       }
     }
     final dot = Paint()
-      ..color = const Color(0x0DFFFFFF)
-      ..strokeWidth = 2.2
+      ..color = const Color(0x07FFFFFF)
+      ..strokeWidth = 2.0
       ..strokeCap = ui.StrokeCap.round;
     // 一次 drawPoints，避免上千次 drawCircle
     canvas.drawPoints(ui.PointMode.points, points, dot);
-    final line = Paint()
-      ..color = const Color(0x08FFFFFF)
-      ..strokeWidth = 0.6;
-    for (double y = 12; y < size.height; y += step * 3) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
-    }
   }
 
   @override
   bool shouldRepaint(covariant _BackdropDetailPainter old) => false;
 }
 
-/// 动态渐变背景：离屏捕获为纹理供折射采样 + 几团缓慢漂移的光晕 + 暗角
+/// 静态极简背景：干净的深空渐变 + 极淡高频点阵 + 暗角。
 ///
-/// 内存 / 功耗要点：
-///   * 光晕用 RadialGradient 直接画，**不再用 ImageFiltered 高斯模糊**——
-///     后者每帧要开一个 saveLayer（3 团≈ 10+MB 图层纹理）并跑 3 次大半径
-///     卷积；径向渐变是一次普通填充，零图层、零卷积，观感等价。
-///   * 背景动画量化到 ~30fps；退后台停动画、停离屏捕获。
-///   * 离屏捕获 800ms 一次（原 500ms），带防重入，避免 GPU 回读叠加。
+/// **完全静态、零常驻动画** —— 这是保证 120fps 的关键：
+///   * 原先有 3 团漂移光晕（18s `repeat()` 动画）+ 800ms 定时离屏捕获，
+///     idle 时也在每帧重绘整屏、反复分配 GPU 纹理；
+///   * 现在背景只在首帧（或尺寸变化）渲染一次、捕获一次，
+///     之后没有任何东西周期性触发重绘 → 空闲时 GPU 负载为 0，
+///     帧预算全部留给用户真正触发的按压动画。
+///   * 光晕全部去掉（这是「花哨」的主因）；折射仍然可见——
+///     极淡点阵提供高频内容供边缘压缩环咬合，暗角提供纵深。
 class GlassBackground extends StatefulWidget {
   final Widget child;
   const GlassBackground({super.key, required this.child});
@@ -294,11 +291,9 @@ class GlassBackground extends StatefulWidget {
 }
 
 class _GlassBackgroundState extends State<GlassBackground>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final AnimationController _controller;
+    with WidgetsBindingObserver {
   final GlobalKey _bgKey = GlobalKey();
   late final ValueNotifier<BackgroundSnapshot> _snapshot;
-  Timer? _captureTimer;
   bool _capturing = false;
 
   @override
@@ -306,41 +301,31 @@ class _GlassBackgroundState extends State<GlassBackground>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _snapshot = ValueNotifier(const BackgroundSnapshot());
-    _controller =
-        AnimationController(vsync: this, duration: const Duration(seconds: 18))
-          ..repeat();
-    _startCapture();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _capture());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _captureWithRetry());
   }
-
-  void _startCapture() {
-    _captureTimer?.cancel();
-    // 背景漂移极慢（18s 一圈），800ms 足够；后台由生命周期完全停掉
-    _captureTimer = Timer.periodic(const Duration(milliseconds: 800), (_) {
-      if (!_capturing) _capture();
-    });
-  }
-
-  void _stopCapture() => _captureTimer?.cancel();
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      if (!_controller.isAnimating) _controller.repeat();
-      _startCapture();
-      _capture();
-    } else {
-      if (_controller.isAnimating) _controller.stop();
-      _stopCapture();
+  void didChangeMetrics() {
+    // 旋转 / 分屏导致尺寸变化时重新捕获一次
+    WidgetsBinding.instance.addPostFrameCallback((_) => _captureWithRetry());
+  }
+
+  /// 背景静态，正常只需捕获一次；失败才退避重试（首帧图层可能还没就绪）
+  Future<void> _captureWithRetry() async {
+    for (var i = 0; i < 6; i++) {
+      if (await _capture()) return;
+      await Future<void>.delayed(Duration(milliseconds: 80 * (i + 1)));
     }
   }
 
-  Future<void> _capture() async {
-    if (_capturing) return;
+  Future<bool> _capture() async {
+    if (_capturing) return false;
     final ctx = _bgKey.currentContext;
-    if (ctx == null) return;
+    if (ctx == null) return false;
     final ro = ctx.findRenderObject();
-    if (ro is! RenderRepaintBoundary || !ro.hasSize || ro.size.isEmpty) return;
+    if (ro is! RenderRepaintBoundary || !ro.hasSize || ro.size.isEmpty) {
+      return false;
+    }
     _capturing = true;
     try {
       final origin = ro.localToGlobal(Offset.zero);
@@ -350,8 +335,9 @@ class _GlassBackgroundState extends State<GlassBackground>
       _snapshot.value =
           BackgroundSnapshot(image: img, origin: origin, size: size);
       old?.dispose();
+      return true;
     } catch (_) {
-      // 忽略捕获失败（自愈，下个周期重试）
+      return false; // 图层未就绪，由调用方退避重试
     } finally {
       _capturing = false;
     }
@@ -360,93 +346,37 @@ class _GlassBackgroundState extends State<GlassBackground>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _stopCapture();
     _snapshot.value.image?.dispose();
     _snapshot.dispose();
-    _controller.dispose();
     super.dispose();
   }
 
-  /// 柔和光晕：径向渐变直接填充，不创建 saveLayer、不做高斯卷积。
-  /// 停点取自高斯衰减的大致形状（1 → 0.55 → 0.18 → 0）。
-  Widget _blob({
-    double? top,
-    double? left,
-    double? right,
-    double? bottom,
-    required double size,
-    required Color color,
-    required double opacity,
-  }) {
-    return Positioned(
-      top: top,
-      left: left,
-      right: right,
-      bottom: bottom,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            colors: [
-              color.withOpacity(opacity),
-              color.withOpacity(opacity * 0.55),
-              color.withOpacity(opacity * 0.18),
-              color.withOpacity(0),
-            ],
-            stops: const [0.0, 0.42, 0.72, 1.0],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _bgLayer(double t) {
+  /// 静态背景层：干净渐变 + 极淡点阵 + 暗角。
+  /// 没有漂移光晕、没有 ImageFiltered、没有动画参数 —— 只渲染一次。
+  Widget get _bgLayer {
     return DecoratedBox(
       decoration: const BoxDecoration(gradient: AppTheme.backgroundGradient),
       child: Stack(
         children: [
-          _blob(
-            top: 60 + 50 * math.sin(t),
-            left: -60 + 40 * math.cos(t),
-            size: 320,
-            color: AppTheme.accent,
-            opacity: 0.45,
-          ),
-          _blob(
-            top: 380 + 60 * math.cos(t),
-            right: -80 + 50 * math.sin(t),
-            size: 360,
-            color: AppTheme.accentAlt,
-            opacity: 0.42,
-          ),
-          _blob(
-            bottom: 40,
-            left: 100 + 70 * math.sin(t * 0.8),
-            size: 300,
-            color: const Color(0xFF00C2A8),
-            opacity: 0.28,
-          ),
-          // 高频细节（供折射采样）
+          // 高频细节（供折射采样；纯渐变看不出边缘压缩环）
           Positioned.fill(
             child: IgnorePointer(
               child: CustomPaint(painter: const _BackdropDetailPainter()),
             ),
           ),
-          // 暗角
+          // 暗角：制造纵深，同时压住四角让视线居中
           Positioned.fill(
             child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: RadialGradient(
-                    center: const Alignment(0, -0.2),
-                    radius: 1.15,
+                    center: const Alignment(0, -0.25),
+                    radius: 1.2,
                     colors: [
                       Colors.transparent,
-                      Colors.black.withOpacity(0.42),
+                      Colors.black.withOpacity(0.38),
                     ],
-                    stops: const [0.55, 1.0],
+                    stops: const [0.5, 1.0],
                   ),
                 ),
               ),
@@ -461,22 +391,13 @@ class _GlassBackgroundState extends State<GlassBackground>
   Widget build(BuildContext context) {
     return RefractionScope(
       notifier: _snapshot,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, child) {
-          // 量化到 ~30fps：同一档内 widget 树不变，不重新光栅化
-          final q = (_controller.value * 18.0 * 30).floor() / (18.0 * 30);
-          final t = q * 2 * math.pi;
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              // 仅背景层离屏捕获（不含页面内容，避免折射自身）
-              RepaintBoundary(key: _bgKey, child: _bgLayer(t)),
-              if (child != null) child,
-            ],
-          );
-        },
-        child: widget.child,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 静态背景：只光栅化一次；RepaintBoundary 供一次性离屏捕获
+          RepaintBoundary(key: _bgKey, child: _bgLayer),
+          widget.child,
+        ],
       ),
     );
   }
