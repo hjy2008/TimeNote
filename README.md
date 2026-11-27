@@ -3,7 +3,7 @@
 > 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 卡片式界面呈现。
 > 全流程低功耗：最耗电的大模型只在「确实是日程」时被调用，本地判定单条仅约 6ms。
 
-> **当前版本：2.6.0**（`2.6.0+8`）。
+> **当前版本：2.6.1**（`2.6.1+9`）。
 > **版本规则**：每新增一个功能，次版本号（第二位）+1（如 2.1.0 → 2.2.0）；每修复一个 bug，修订号（第三位）+1（如 2.1.0 → 2.1.1）；同时有功能与修复时按功能走次版本号；`+` 后的构建号每次发版 +1。
 
 <p align="center">
@@ -110,9 +110,11 @@ tasks-flutter/
 ├── android/app/src/main/
 │   ├── AndroidManifest.xml                  # 通知服务声明 + 电池白名单权限
 │   └── kotlin/com/example/tasks_flutter/
-│       ├── MainActivity.kt                  # 通道注册
-│       ├── MessageGuard.kt                  # ★自启动/关联启动/电池优化跳转
-│       └── ScheduleNotificationListener.kt  # 通知监听服务
+│       ├── MainActivity.kt                  # 通道注册 / 前台恢复时重绑通知监听
+│       ├── MessageGuard.kt                  # ★自启动/关联启动/电池优化跳转 + 监听连接状态
+│       ├── ListenerRebinder.kt              # ★requestRebind 自愈 + 授权丢失提醒
+│       ├── PackageReplacedReceiver.kt       # ★App 更新后自动重绑通知监听
+│       └── ScheduleNotificationListener.kt  # 通知监听服务（上报连接状态）
 ├── assets/models/
 │   ├── structbert_zeroshot.onnx             # 33.5MB 端侧模型
 │   └── vocab.txt                            # 词表
@@ -142,7 +144,7 @@ tasks-flutter/
 |------|------|
 | UI | Flutter 3.x + 卡片式组件（GlassCard）+ 纯 Flutter 动画 |
 | 通知监听 | Kotlin `NotificationListenerService`（EventChannel → Dart） |
-| 系统开关 | MethodChannel 原生桥（电池优化状态查询 / 厂商自启动页跳转） |
+| 系统开关 | MethodChannel 原生桥（电池优化状态查询 / 厂商自启动页跳转 / 通知监听重绑） |
 | 端侧分类 | structbert-tiny → ONNX → `onnxruntime` Dart 插件 |
 | 大模型 | 自定义渠道，支持 **OpenAI / Anthropic / Responses** 三种协议 |
 | 存储 | SQLite（sqflite） |
@@ -203,6 +205,8 @@ flutter pub get
 将本仓库自带的原生文件放回 `flutter create` 生成的工程对应路径：
 - `android/app/src/main/kotlin/com/example/tasks_flutter/MainActivity.kt`
 - `android/app/src/main/kotlin/com/example/tasks_flutter/MessageGuard.kt`
+- `android/app/src/main/kotlin/com/example/tasks_flutter/ListenerRebinder.kt`
+- `android/app/src/main/kotlin/com/example/tasks_flutter/PackageReplacedReceiver.kt`
 - `android/app/src/main/kotlin/com/example/tasks_flutter/ScheduleNotificationListener.kt`
 - `android/app/src/main/kotlin/com/example/tasks_flutter/PriorityActionReceiver.kt`
 - `android/app/src/main/kotlin/com/example/tasks_flutter/PendingPriorityStore.kt`
@@ -236,7 +240,7 @@ python tools/verify_onnx.py        # 独立验证
 
 ```bash
 flutter analyze          # 要求 error 数为 0（info/warning 不阻塞）
-flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 / 消息保障 共 52 例
+flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 / 消息保障 共 56 例
 ```
 
 > Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
@@ -257,6 +261,7 @@ flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动�
 
 ## 8.5 更新日志（近期 git 变更）
 
+- **更新后通知监听自愈（2.6.1，修 bug）**：覆盖安装后，部分 ROM（实测 vivo / Android 17）不会自动把 `NotificationListenerService` 重新绑上——通知使用权明明还开着，但时笺收不到通知，必须去系统设置把「通知使用权」关掉再打开才恢复。新增原生 `ListenerRebinder.kt`：用公开 API `NotificationListenerService.requestRebind()`（API 24+，官方明确它是未连接时唯一可安全调用的方法）在 ① `PackageReplacedReceiver`（`ACTION_MY_PACKAGE_REPLACED`，App 更新完成）和 ② `MainActivity.onResume`（打开 App 时发现已授权但没连上）静默请求系统重绑，30s 冷却 + 最多 3 次重试，不改用户授权、不需要手动开关；若检查到授权确实被系统清掉，则发「需要重新开启通知使用权」通知，点按直达系统授权页。`ScheduleNotificationListener` 增加 `connected` 静态状态，`getState` 增加 `listenerConnected`；消息保障页「通知使用权」卡片区分「已开启 / 未连接」，进入页面自动重连，仍失败给「重新连接 / 去系统设置」手动兜底；设置页摘要同步显示「监听未连接」。`test/message_guard_test.dart` 新增 4 例（共 52 → 56 例），manifest 增加 `MY_PACKAGE_REPLACED` receiver。
 - **消息保障中心：自启动 / 关联启动 / 后台白名单**（2.6.0）：新增「设置 → 消息保障」页面，把决定后台能否持续收通知的系统开关集中管理——① 通知使用权（实时查询）；② 后台白名单（`PowerManager.isIgnoringBatteryOptimizations` 实时查询，没加入时直接弹「忽略电池优化」系统确认框，MIUI 屏蔽弹窗时回退省电策略页）；③ 自启动、④ 关联启动（Android 无查询接口，按厂商拉起安全中心 / 手机管家页面，跳转失败回退应用详情，由用户点「我已开启」确认并 SQLite 持久化，键 `guard_autostart_ok` / `guard_associate_ok`）。原生新增 `MessageGuard.kt`（MethodChannel `tasks_flutter/message_guard`，厂商映射：小米/红米、华为/荣耀、OPPO/realme/一加、vivo/iQOO、魅族、三星、华硕、乐视、诺基亚、传音），manifest 增加 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`。页面顶部显示「消息保障 x/4」进度、从系统设置返回自动重查；设置页新增摘要卡片，新增 `test/message_guard_test.dart`（7 例）。顺带修复关于页版本号长期停留在 2.1.0 的问题（改读 `AppConstants.appVersion`）。
 - **长按菜单震动 + 弹窗提速**（2.5.0）：长按卡片、菜单出现的那一刻给一次实体震动（`HapticFeedback.mediumImpact`，统一放在 `GlassMenu.show` 里，所有长按菜单都生效）；弹出动画从 240ms 线性收到 **140ms `easeOutCubic`**（前快后缓、收尾不拖尾），起始位移 14→10px、起始缩放 0.86→0.90，观感更跟手。新增 `test/glass_menu_test.dart`：mock `SystemChannels.platform` 断言长按后正好震动一次；断言 70ms 时仍在过渡、150ms 内完全就位（旧 240ms 动画此时还没结束）。
 - **成功添加日程通知 + 通知内设优先级**（2.4.0）：`ScheduleRepository.add` 落库成功后经 `ScheduleNotifier`（MethodChannel `tasks_flutter/notification_methods`）让 MainActivity 发系统通知——标题「成功添加日程」，正文 `标题 · 时间 · 地点`（BigText 展开为三行），带「紧急 / 中等 / 一般」三个按钮。按钮由 `PriorityActionReceiver`（不拉起 App）写入 `PendingPriorityStore`（SharedPreferences，同日程只留最后一次），App 运行中经广播 → `onPriorityAction` → `applyPending()` 立即刷新；没运行则 `main()` 启动时补上。Android 13+ 首次发送自动申请 `POST_NOTIFICATIONS`，`onRequestPermissionsResult` 授予后回调补发。新增 `test/schedule_notifier_test.dart`（6 例），APK 内已核验 receiver / 小图标资源 / dex 字符串。
