@@ -33,6 +33,9 @@ class _HomePageState extends State<HomePage> {
   final GlobalKey _fabKey = GlobalKey();
   bool _sheetOpen = false;
 
+  /// 完成状态过滤：all / undone / done
+  String _filter = 'all';
+
   ScheduleRepository get repository => widget.repository;
   ChannelRepository get channelRepository => widget.channelRepository;
   NotificationPipeline? get pipeline => widget.pipeline;
@@ -47,7 +50,12 @@ class _HomePageState extends State<HomePage> {
           child: ListenableBuilder(
             listenable: repository,
             builder: (context, _) {
-              final items = repository.items;
+              final all = repository.items;
+              final items = switch (_filter) {
+                'done' => all.where((e) => e.completed).toList(),
+                'undone' => all.where((e) => !e.completed).toList(),
+                _ => all,
+              };
               return CustomScrollView(
                 physics: BouncingScrollPhysics(),
                 slivers: [
@@ -57,7 +65,7 @@ class _HomePageState extends State<HomePage> {
                       child: _buildHeader(context, items.length),
                     ),
                   ),
-                  if (items.isEmpty)
+                  if (all.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: FadeSlideIn(delay: Duration(milliseconds: 80), child: _buildEmpty(context)),
@@ -66,7 +74,25 @@ class _HomePageState extends State<HomePage> {
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(20, 4, 20, 120),
                       sliver: SliverList(
-                        delegate: SliverChildListDelegate(_buildGroups(context, items)),
+                        delegate: SliverChildListDelegate([
+                          _buildFilterBar(context, all),
+                          SizedBox(height: 12),
+                          if (items.isEmpty)
+                            Padding(
+                              padding: EdgeInsets.only(top: 40),
+                              child: Center(
+                                child: Text(
+                                  _filter == 'done'
+                                      ? '还没有已完成的日程'
+                                      : '没有未完成的日程',
+                                  style: TextStyle(
+                                      fontSize: 13, color: context.fg(0.5)),
+                                ),
+                              ),
+                            )
+                          else
+                            ..._buildGroups(context, items),
+                        ]),
                       ),
                     ),
                 ],
@@ -81,7 +107,51 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// 按天分组、组内按时间新→旧，天与天之间插入日期分隔
+  /// 过滤条：全部 / 未完成 / 已完成
+  Widget _buildFilterBar(BuildContext context, List<ScheduleItem> all) {
+    final done = all.where((e) => e.completed).length;
+    final undone = all.length - done;
+    Widget pill(String key, String label, int count) {
+      final selected = _filter == key;
+      return GestureDetector(
+        onTap: () => setState(() => _filter = key),
+        child: AnimatedContainer(
+          duration: Duration(milliseconds: 180),
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected
+                ? Color(0xFF0A84FF).withOpacity(0.16)
+                : context.fg(0.06),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+                color: selected
+                    ? Color(0xFF0A84FF)
+                    : context.fg(0.12)),
+          ),
+          child: Text('$label $count',
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight:
+                      selected ? FontWeight.w600 : FontWeight.w400,
+                  color: selected
+                      ? Color(0xFF0A84FF)
+                      : context.fg(0.65))),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        pill('all', '全部', all.length),
+        SizedBox(width: 8),
+        pill('undone', '未完成', undone),
+        SizedBox(width: 8),
+        pill('done', '已完成', done),
+      ],
+    );
+  }
+
+  /// 距今天最近的日程置顶；其余按天分组、组内按时间新→旧
   List<Widget> _buildGroups(BuildContext context, List<dynamic> rawItems) {
     final items = rawItems.cast<ScheduleItem>();
     DateTime keyOf(ScheduleItem it) {
@@ -89,19 +159,73 @@ class _HomePageState extends State<HomePage> {
       return DateTime(t.year, t.month, t.day);
     }
 
-    final groups = <DateTime, List<ScheduleItem>>{};
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final tomorrow = today.add(const Duration(days: 1));
+
+    // ① 离今天最近的一条置顶（按日期差，未来优先于过去）
+    ScheduleItem? nearest;
+    int nearestScore = 1 << 30;
     for (final it in items) {
+      final day = keyOf(it);
+      final diff = day.difference(today).inDays;
+      // 未来日期差值为正、优先；同距离时未来排前
+      final score = diff.abs() * 2 + (diff < 0 ? 1 : 0);
+      if (score < nearestScore) {
+        nearestScore = score;
+        nearest = it;
+      }
+    }
+
+    final rest = items.where((e) => !identical(e, nearest)).toList();
+    final groups = <DateTime, List<ScheduleItem>>{};
+    for (final it in rest) {
       groups.putIfAbsent(keyOf(it), () => []).add(it);
     }
     final days = groups.keys.toList()
       ..sort((a, b) => b.compareTo(a)); // 新日期在上
 
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final tomorrow = today.add(const Duration(days: 1));
-
     final children = <Widget>[];
     var index = 0;
+
+    void addCard(ScheduleItem item) {
+      children.add(FadeSlideIn(
+        delay: Duration(milliseconds: 60 + (index * 45).clamp(0, 400)),
+        child: ScheduleCard(
+          item: item,
+          onTap: () => Navigator.of(context).push(
+            GlassPageRoute(page: DetailPage(item: item)),
+          ),
+          onCopy: () => Clipboard.setData(ClipboardData(text: item.rawText)),
+          onDelete: () {
+            repository.remove(item.id);
+          },
+          onToggleDone: () {
+            repository.setCompleted(item.id, !item.completed);
+          },
+        ),
+      ));
+      index++;
+    }
+
+    if (nearest != null) {
+      children.add(Padding(
+        padding: EdgeInsets.fromLTRB(6, 6, 6, 10),
+        child: Row(
+          children: [
+            Icon(Icons.bolt_rounded, size: 15, color: Color(0xFF0A84FF)),
+            SizedBox(width: 4),
+            Text('最近',
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF0A84FF))),
+          ],
+        ),
+      ));
+      addCard(nearest);
+    }
+
     for (final day in days) {
       final list = groups[day]!
         ..sort((a, b) {
@@ -131,25 +255,7 @@ class _HomePageState extends State<HomePage> {
         ),
       ));
       for (final item in list) {
-        children.add(FadeSlideIn(
-          delay: Duration(milliseconds: 60 + (index * 45).clamp(0, 400)),
-          child: ScheduleCard(
-            item: item,
-            onTap: () => Navigator.of(context).push(
-              GlassPageRoute(page: DetailPage(item: item)),
-            ),
-            onCopy: () => Clipboard.setData(
-              ClipboardData(text: item.rawText),
-            ),
-            onDelete: () {
-              repository.remove(item.id);
-            },
-            onToggleDone: () {
-              repository.setCompleted(item.id, !item.completed);
-            },
-          ),
-        ));
-        index++;
+        addCard(item);
       }
     }
     return children;
