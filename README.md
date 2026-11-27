@@ -259,7 +259,7 @@ python tools/verify_onnx.py        # 独立验证
 
 ```bash
 flutter analyze          # 要求 error 数为 0（info/warning 不阻塞）
-flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 / 消息保障 / 通知状态条 / 自动更新 / 提取失败原因 共 78 例
+flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 / 消息保障 / 通知状态条 / 自动更新 / 提取失败原因 / 更新弹窗 共 81 例
 ```
 
 > Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
@@ -349,7 +349,7 @@ git push github master:main
   - **申请发送通知权限**：设置 → 通知权限 新增「发送通知」卡片（Android 13+ `POST_NOTIFICATIONS`），显示已开启/未开启并可一键申请；原生 `requestNotificationPermission` 改为等用户作答后回真实结果，返回 App 自动重查状态。
   - **提取失败也发通知**：`ScheduleExtractor` 增加 `lastError`（未配置渠道 / 调用失败 / 模型认为不是日程），管线 `failed` 事件带上原因并在后台发「日程提取失败」通知（来源 / 内容 / 原因，点按回 App 看日志或手动补录）；日志页失败条目也显示具体原因。
   - **通知图标换新**：状态栏小图标从旧日历矢量图换成与 App 图标同族的品牌剪影（便签卡 + 表盘指针，`assets/branding/notification_icon.svg` → 各密度 `ic_stat_schedule.png`），通知内大图标使用新版彩色 App 图标；`tools/generate_icons.py` 一并生成通知图标。
-  - 测试：新增 `update_service_test.dart`（版本比较 / Release 解析 / 镜像地址）与 `schedule_extractor_test.dart`，`schedule_notifier_test.dart` 补提取失败通知用例，共 66 → **78 例**。
+  - 测试：新增 `update_service_test.dart`（版本比较 / Release 解析 / 镜像地址）与 `schedule_extractor_test.dart`，`schedule_notifier_test.dart` 补提取失败通知用例，新增 `update_dialog_test.dart`（新版本说明 / 下载完成安装提示 / 已是最新），共 66 → **81 例**。
 - **新图标 + 安装包瘦身 + 换签名密钥（2.9.0）**：
   - 图标：SVG 设计（`assets/branding/app_icon.svg`：蓝紫渐变底 + 白色便签 + 蓝色表盘 + 通知红点），`tools/generate_icons.py` 生成 5 档 mipmap PNG 及自适应图标（`mipmap-anydpi-v26` + 渐变 `drawable/ic_launcher_background.xml`）；README 顶部直接展示。
   - 瘦身：只发 `arm64-v8a` 单架构（去掉 armeabi-v7a / x86_64 约 43MB），开启 `--obfuscate --split-debug-info`；onnxruntime 插件自带的 v7a/x86_64 `.so` 用 `defaultConfig.ndk.abiFilters` 过滤（73.4MB → 63.4MB，合计 106.9MB → 63.4MB）。
