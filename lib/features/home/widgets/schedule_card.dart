@@ -126,7 +126,7 @@ class ScheduleCard extends StatelessWidget {
           secondaryBackground: Align(
               alignment: Alignment.centerRight, child: swipeBg(leftDeletes)),
           // 完成：触发后卡片弹回；删除：直接移除
-          onConfirmDismiss: (direction) async {
+          confirmDismiss: (direction) async {
             final left = direction == DismissDirection.endToStart;
             if (left ? leftDeletes : rightDeletes) {
               HapticFeedback.mediumImpact();
