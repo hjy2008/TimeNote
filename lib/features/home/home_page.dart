@@ -11,10 +11,12 @@ import '../../core/theme/priority_style.dart';
 import '../../data/models/schedule_item.dart';
 import '../../data/repositories/channel_repository.dart';
 import '../../data/repositories/schedule_repository.dart';
+import '../../services/background/message_guard.dart';
 import '../../services/background/notification_pipeline.dart';
 import '../detail/detail_page.dart';
 import '../settings/settings_page.dart';
 import 'schedule_order.dart';
+import 'widgets/notification_status_chip.dart';
 import 'widgets/pinned_section.dart';
 import 'widgets/schedule_card.dart';
 import '../../core/theme/app_theme.dart';
@@ -28,12 +30,21 @@ class HomePage extends StatefulWidget {
   /// 手动输入的分析入口（默认为 pipeline.handleManual；测试可注入以便稳定
   /// 观察 加载 / 成功 / 失败 三种按钮状态）
   final Future<ScheduleItem?> Function(String text)? manualAnalyzer;
+
+  /// 通知服务状态条的数据源（默认全局单例，测试可注入假控制器）
+  final MessageGuardController? guardController;
+
+  /// 通知服务自动重连后等待再刷新状态的时长（测试可设为 0）
+  final Duration guardHealDelay;
+
   HomePage({
     super.key,
     required this.repository,
     required this.channelRepository,
     this.pipeline,
     this.manualAnalyzer,
+    this.guardController,
+    this.guardHealDelay = const Duration(milliseconds: 1200),
   });
 
   @override
@@ -340,56 +351,67 @@ class _HomePageState extends State<HomePage> {
     final today = DateFormat('M月d日 EEEE').format(DateTime.now());
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 16, 20, 20),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('时笺',
-                    style: TextStyle(
-                        fontSize: 34,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.5,
-                        color: context.fg(1))),
-                SizedBox(height: 4),
-                Text(today,
-                    style: TextStyle(
-                        fontSize: 14, color: context.fg(0.65))),
-              ],
-            ),
-          ),
-          // 主界面右上角：保留液态玻璃（含按压挤压/回弹动效）
-          GlassCard(
-            radius: 20,
-            blur: 16,
-            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: Row(
-              children: [
-                Icon(Icons.event_note_rounded,
-                    size: 16, color: context.fg(1)),
-                SizedBox(width: 6),
-                Text('$count 项',
-                    style: TextStyle(
-                        fontSize: 13, color: context.fg(1), height: 1)),
-              ],
-            ),
-          ),
-          SizedBox(width: 10),
-          // 主界面右上角：设置入口，保留液态玻璃动效
-          GlassCard(
-            radius: 20,
-            blur: 16,
-            padding: EdgeInsets.all(10),
-            onTap: () => Navigator.of(context).push(GlassPageRoute(
-              page: SettingsPage(
-                  channelRepository: channelRepository,
-                  repository: repository,
-                  pipeline: pipeline,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('时笺',
+                        style: TextStyle(
+                            fontSize: 34,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                            color: context.fg(1))),
+                    SizedBox(height: 4),
+                    Text(today,
+                        style: TextStyle(
+                            fontSize: 14, color: context.fg(0.65))),
+                  ],
                 ),
-            )),
-            child: Icon(Icons.tune_rounded, size: 18, color: context.fg(1)),
+              ),
+              // 主界面右上角：保留液态玻璃（含按压挤压/回弹动效）
+              GlassCard(
+                radius: 20,
+                blur: 16,
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Row(
+                  children: [
+                    Icon(Icons.event_note_rounded,
+                        size: 16, color: context.fg(1)),
+                    SizedBox(width: 6),
+                    Text('$count 项',
+                        style: TextStyle(
+                            fontSize: 13, color: context.fg(1), height: 1)),
+                  ],
+                ),
+              ),
+              SizedBox(width: 10),
+              // 主界面右上角：设置入口，保留液态玻璃动效
+              GlassCard(
+                radius: 20,
+                blur: 16,
+                padding: EdgeInsets.all(10),
+                onTap: () => Navigator.of(context).push(GlassPageRoute(
+                  page: SettingsPage(
+                      channelRepository: channelRepository,
+                      repository: repository,
+                      pipeline: pipeline,
+                    ),
+                )),
+                child: Icon(Icons.tune_rounded, size: 18, color: context.fg(1)),
+              ),
+            ],
+          ),
+          SizedBox(height: 12),
+          // 通知服务状态：未授权 / 未连接 / 已连接；点按重新查询并自动重连
+          NotificationStatusChip(
+            controller: widget.guardController,
+            healDelay: widget.guardHealDelay,
           ),
         ],
       ),

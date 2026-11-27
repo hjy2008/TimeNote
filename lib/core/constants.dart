@@ -5,7 +5,7 @@ class AppConstants {
   // ── 应用信息 ──
   static const String appName = '时笺';
   /// 发布版本（与 pubspec.yaml 的 version 同步更新；关于页展示用）
-  static const String appVersion = '2.7.0';
+  static const String appVersion = '2.8.0';
 
   // ── 模型资源 ──
   static const String onnxModelAsset = 'assets/models/structbert_zeroshot.onnx';
