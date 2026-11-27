@@ -11,6 +11,7 @@ import '../../services/background/message_guard.dart';
 import '../../services/background/notification_bridge.dart';
 import '../../services/background/notification_pipeline.dart';
 import '../../services/logging/activity_log.dart';
+import '../../services/notifications/schedule_notifier.dart';
 import '../../services/update/update_service.dart';
 import 'llm_channels_page.dart';
 import 'log_page.dart';
@@ -42,6 +43,9 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
   /// 「发送通知」权限（Android 13+ 的 POST_NOTIFICATIONS）
   bool _postPermission = true;
   bool _postPermissionKnown = false;
+
+  /// 是否刚发过测试通知（卡片里给一行提示）
+  bool _testNotificationSent = false;
 
   @override
   void initState() {
@@ -82,6 +86,13 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
       _postPermission = granted;
       _postPermissionKnown = true;
     });
+  }
+
+  Future<void> _sendTestNotification() async {
+    final shown = await ScheduleNotifier.instance.notifyTest();
+    if (!mounted) return;
+    setState(() => _testNotificationSent = shown);
+    if (!shown) await _refreshPermissions();
   }
 
   @override
@@ -257,6 +268,20 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                 if (!_postPermission) ...[
                   SizedBox(height: 14),
                   _actionButton('申请通知权限', _requestPostPermission),
+                ] else ...[
+                  SizedBox(height: 14),
+                  _actionButton('发送测试通知', _sendTestNotification),
+                  if (_testNotificationSent)
+                    Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        '已发送测试通知：应能听到提示音、看到蓝紫渐变的新图标；没声音先检查手机是否静音/勿扰。',
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            height: 1.5,
+                            color: context.fg(0.5)),
+                      ),
+                    ),
                 ],
               ],
             ),

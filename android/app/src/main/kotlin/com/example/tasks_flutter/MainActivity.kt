@@ -11,7 +11,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -30,8 +33,11 @@ class MainActivity : FlutterActivity() {
     private val eventChannelName = "tasks_flutter/notifications"
     private val methodChannelName = "tasks_flutter/notification_methods"
 
-    private val addedChannelId = "schedule_added"
-    private val extractFailedChannelId = "schedule_extract_failed"
+    private val addedChannelId = "schedule_added_v2"
+    private val extractFailedChannelId = "schedule_extract_failed_v2"
+
+    /** 2.10.0 及更早用过的旧渠道（可能被 ROM 建成静音/低优先级且不可修改），升级后删除重建 */
+    private val legacyChannelIds = listOf("schedule_added", "schedule_extract_failed")
 
     private var methodChannel: MethodChannel? = null
     private var appliedReceiver: BroadcastReceiver? = null
@@ -153,6 +159,7 @@ class MainActivity : FlutterActivity() {
                     val args = call.arguments as? Map<*, *>
                     result.success(args != null && showExtractFailed(args))
                 }
+                "showTestNotification" -> result.success(showTestNotification())
                 "consumePendingPriorityActions" ->
                     result.success(PendingPriorityStore.consume(this))
                 else -> result.notImplemented()
@@ -218,24 +225,43 @@ class MainActivity : FlutterActivity() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (nm.getNotificationChannel(addedChannelId) == null) {
-            val channel = NotificationChannel(
-                addedChannelId,
-                "日程添加提醒",
-                NotificationManager.IMPORTANCE_DEFAULT
-            )
-            channel.description = "成功添加日程后提醒，可直接设置优先级"
-            nm.createNotificationChannel(channel)
+        // 旧渠道一旦创建，声音/重要级别就改不了了（Android 渠道机制），升级后删掉换新渠道
+        legacyChannelIds.forEach { id ->
+            if (nm.getNotificationChannel(id) != null) nm.deleteNotificationChannel(id)
         }
-        if (nm.getNotificationChannel(extractFailedChannelId) == null) {
-            val channel = NotificationChannel(
-                extractFailedChannelId,
-                "日程提取失败提醒",
-                NotificationManager.IMPORTANCE_DEFAULT
-            )
-            channel.description = "判定为日程但大模型没提取成功时提醒，点按回到时笺查看或手动补录"
-            nm.createNotificationChannel(channel)
-        }
+        createChannel(
+            nm, addedChannelId, "日程添加提醒", NotificationManager.IMPORTANCE_HIGH,
+            "成功添加日程后提醒（带提示音与震动），可直接设置优先级"
+        )
+        createChannel(
+            nm, extractFailedChannelId, "日程提取失败提醒", NotificationManager.IMPORTANCE_DEFAULT,
+            "判定为日程但大模型没提取成功时提醒，点按回到时笺查看或手动补录"
+        )
+    }
+
+    /** 建渠道：显式写入默认提示音 + 震动 + 呼吸灯，避免部分 ROM 新渠道默认静默 */
+    private fun createChannel(
+        nm: NotificationManager,
+        id: String,
+        name: String,
+        importance: Int,
+        description: String
+    ) {
+        if (nm.getNotificationChannel(id) != null) return
+        val channel = NotificationChannel(id, name, importance)
+        channel.description = description
+        channel.setSound(
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        )
+        channel.enableVibration(true)
+        channel.vibrationPattern = longArrayOf(0, 220, 120, 220)
+        channel.enableLights(true)
+        channel.lightColor = 0xFF2F6BFF.toInt()
+        nm.createNotificationChannel(channel)
     }
 
     /**
@@ -358,9 +384,68 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /** 通知大图标：用新版彩色 App 图标，通知栏里直接体现「时笺」品牌 */
-    private fun largeIcon() =
-        BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
+    /** 设置页「发送测试通知」：用真实渠道发一条测试，核对图标 / 提示音 / 权限是否正常 */
+    private fun showTestNotification(): Boolean {
+        if (!hasPostNotificationPermission()) return false
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, addedChannelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        builder
+            .setSmallIcon(R.drawable.ic_stat_schedule)
+            .setLargeIcon(largeIcon())
+            .setColor(0xFF2F6BFF.toInt())
+            .setContentTitle("时笺通知测试")
+            .setContentText("能看到新图标、听到提示音就说明通知正常")
+            .setStyle(
+                Notification.BigTextStyle().bigText(
+                    "左边显示蓝紫渐变 + 白色便签 + 表盘的彩色图标 = 图标正常；\n" +
+                        "同时听到提示音 / 震动 = 通知渠道正常。\n\n" +
+                        "没有声音时：先确认手机没在静音/勿扰模式，再到「系统设置 → 通知 → 时笺 → 日程添加提醒」检查声音开关。"
+                )
+            )
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    9001,
+                    Intent(this, MainActivity::class.java).addFlags(
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    ),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+            .setAutoCancel(true)
+            .setShowWhen(true)
+            .setCategory(Notification.CATEGORY_STATUS)
+        return try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(9001, builder.build())
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /**
+     * 通知大图标：从应用信息里取当前版本的彩色图标再画成 Bitmap。
+     * 直接用 BitmapFactory.decodeResource(R.mipmap.ic_launcher) 在 Android 8+ 会拿到
+     * 自适应图标的 XML、解不出位图（表现为通知里还是旧图标/没图标），所以走 Drawable 绘制。
+     */
+    private fun largeIcon(): Bitmap? {
+        return try {
+            val drawable = applicationInfo.loadIcon(packageManager)
+            val size = 192
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(canvas)
+            bitmap
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun priorityAction(
         scheduleId: String,

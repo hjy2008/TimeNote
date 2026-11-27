@@ -194,6 +194,19 @@ void main() {
     expect(args['reason'], '未配置可用的大模型渠道');
   });
 
+  test('发送测试通知：走 showTestNotification 通道方法', () async {
+    MethodCall? captured;
+    mockHandler = (call) async {
+      captured = call;
+      return true;
+    };
+
+    final shown = await ScheduleNotifier.instance.notifyTest();
+
+    expect(shown, isTrue);
+    expect(captured?.method, 'showTestNotification');
+  });
+
   test('提取失败通知发不出去时也自动申请一次通知权限', () async {
     var requestCount = 0;
     mockHandler = (call) async {

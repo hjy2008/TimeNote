@@ -90,6 +90,19 @@ class ScheduleNotifier {
     }
   }
 
+  /// 设置页「发送测试通知」：发一条测试通知，用来核对图标 / 提示音 / 权限
+  Future<bool> notifyTest() async {
+    try {
+      final shown = await _channel.invokeMethod<bool>('showTestNotification');
+      if (shown != true) await _requestPermissionOnce();
+      return shown == true;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 调原生发通知，返回是否真的发出（null = 通道不可用）
   Future<bool?> _post(ScheduleItem item) async {
     return _channel.invokeMethod<bool>('showScheduleAdded', {
