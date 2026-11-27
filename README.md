@@ -3,7 +3,7 @@
 > 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 卡片式界面呈现。
 > 全流程低功耗：最耗电的大模型只在「确实是日程」时被调用，本地判定单条仅约 6ms。
 
-> **当前版本：2.9.0**（`2.9.0+13`）。
+> **当前版本：2.10.0**（`2.10.0+14`）。
 > **版本规则**：每新增一个功能，次版本号（第二位）+1（如 2.1.0 → 2.2.0）；每修复一个 bug，修订号（第三位）+1（如 2.1.0 → 2.1.1）；同时有功能与修复时按功能走次版本号；`+` 后的构建号每次发版 +1。
 
 <p align="center">
@@ -25,6 +25,8 @@
    - 单条推理约 **6ms**（aarch64 手机 CPU）。
 4. **Tier3 立即提取**：**一旦判定为日程，立刻**调用大模型抽取「标题 / 时间 / 地点 / 说明」并落库（不是延迟批处理）。优先级不由模型判断：识别出的日程一律默认「一般（蓝）」，由用户手动调整。
 5. **卡片式界面**：半透明卡片 + 细描边 + 轻投影，深浅色自适应，平滑过渡动画。
+6. **应用内自动更新**：启动后静默检查 GitHub Release（经 `gh-proxy.org` 镜像加速），发现新版本弹窗提示；下载完校验签名 → 引导「安装未知应用」授权 → 直接拉起系统安装器，不用再去网页手动下 APK。
+7. **通知反馈**：日程添加成功、大模型提取失败都会发系统通知——成功的那条可直接在通知上设优先级；失败的那条写明来源 / 内容 / 原因，点按回 App 看日志或手动补录。通知的状态栏小图标与 App 图标同一视觉家族（便签 + 表盘），通知内还会显示新版彩色 App 图标。
 
 ---
 
@@ -193,8 +195,11 @@ tasks-flutter/
 - **AI 输入面板生长动画**：点击右下角新建按钮，输入面板从按钮的矩形**长出**——裁剪区域从按钮矩形插值生长到整个面板（圆角同步放大），内容淡入 + 轻微放大，关闭时反向收回按钮。
 - **分析按钮状态动画**：面板「分析并添加」提交后，右下角按钮原地转圈（加载）；分析成功变绿色对勾（弹性放大落定），失败变红色叹号（放大 + 左右轻抖），1.6s 后恢复新建图标。结果只通过按钮 + 震动反馈，不弹底部提示条。
 - **成功添加日程通知**：日程成功落库后发一条系统通知——标题固定「成功添加日程」，正文列出该日程的**标题 / 时间 / 地点**（展开可见完整三行），下面带「紧急 / 中等 / 一般」三个按钮，一点就改优先级。点按钮**不会拉起 App**：优先级先写进原生队列，App 运行中立即生效、没运行则下次启动补上；Android 13+ 首次发送会自动申请通知权限，授予后把刚才那条补发出去。
+- **日程提取失败通知（2.10.0）**：通知被本地模型判定为日程、但大模型没提取出结构化信息（未配置渠道 / 请求失败 / 模型认为不是日程）时，发一条「日程提取失败」通知——正文是「来源：内容」，展开能看到**来源 / 内容 / 原因**，点按回到 App 查看日志或把内容手动粘贴重新分析。原因文案来自 `ScheduleExtractor.lastError`，不再只记一句「渠道未配置或请求失败」。
+- **通知图标与权限（2.10.0）**：状态栏小图标从旧日历图形换成与 App 图标同族的品牌剪影（便签卡 + 表盘指针，`assets/branding/notification_icon.svg` → `drawable-*/ic_stat_schedule.png`），通知内大图标直接用新版彩色 App 图标；**设置 → 通知权限** 新增「发送通知」卡片，显示是否已授权并可一键申请（Android 13+ 的 `POST_NOTIFICATIONS`，授权结果会实时刷新）。
 - **平滑过渡**：`GlassPageRoute` 页面转场（淡入+上滑+微缩放+纵深）、`FadeSlideIn` 卡片错峰入场。
 - **主题切换**：设置 → 外观 → 浅色 / 深色 / 跟随系统，SQLite 持久化、即时生效。
+- **应用内自动更新（2.10.0）**：启动后 3 秒静默检查 GitHub 最新 Release（同一个版本 24 小时内只查一次，可在 **设置 → 软件更新** 关掉或手动检查）；有新版时弹窗列出更新说明与安装包大小，点「立即更新」经 `gh-proxy.org` 镜像下载（直连 GitHub 作兜底），进度条实时显示 MB；下载完先做**签名校验**——包名、版本、签名证书必须与当前应用一致，防止镜像劫持；然后弹出安装提示框：没有「安装未知应用」权限时先跳系统授权页，返回 App 自动继续，有权限就直接拉起系统安装器。点「稍后」的版本不再自动打扰。
 
 ---
 
@@ -219,9 +224,12 @@ flutter pub get
 - `android/app/src/main/kotlin/com/example/tasks_flutter/ScheduleNotificationListener.kt`
 - `android/app/src/main/kotlin/com/example/tasks_flutter/PriorityActionReceiver.kt`
 - `android/app/src/main/kotlin/com/example/tasks_flutter/PendingPriorityStore.kt`
-- `android/app/src/main/AndroidManifest.xml`（合并 `<service ...NotificationListenerService>` 与相关权限声明）
+- `android/app/src/main/kotlin/com/example/tasks_flutter/ApkInstaller.kt`（自动更新：安装权限查询 / 去授权 / APK 签名校验 / 拉起系统安装器）
+- `android/app/src/main/AndroidManifest.xml`（合并 `<service ...NotificationListenerService>`、`REQUEST_INSTALL_PACKAGES` 权限、`MY_PACKAGE_REPLACED` receiver 与 FileProvider 声明）
+- `android/app/src/main/res/xml/file_paths.xml`（FileProvider 路径：`cache-path update/`，系统安装器据此读取缓存里的 APK）
 - `android/app/src/main/res/`：`mipmap-*` 各密度图标、`mipmap-anydpi-v26/ic_launcher.xml`（自适应图标）、
-  `drawable/ic_launcher_background.xml`（渐变底）——由 `tools/generate_icons.py` 从 `assets/branding/app_icon.svg` 重新生成
+  `drawable/ic_launcher_background.xml`（渐变底）；`drawable-*dpi/ic_stat_schedule.png`（通知状态栏小图标剪影）
+  ——均由 `tools/generate_icons.py` 从 `assets/branding/` 下的 SVG 重新生成
 
 ### 7.2 运行
 
@@ -251,7 +259,7 @@ python tools/verify_onnx.py        # 独立验证
 
 ```bash
 flutter analyze          # 要求 error 数为 0（info/warning 不阻塞）
-flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 / 消息保障 / 通知状态条 共 66 例
+flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 / 消息保障 / 通知状态条 / 自动更新 / 提取失败原因 共 78 例
 ```
 
 > Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
@@ -280,8 +288,8 @@ git push github master:main
 - **克隆**：`git clone git@github.com:hjy2008/TimeNote.git`。
 - **体积**：首次推送 / 克隆约 64MB（含 `assets/models/structbert_zeroshot.onnx` 34MB），
   慢属正常；GitHub 单文件上限 100MB，该模型没问题。
-- **别提交**：`~/tasks-release.jks`、APK、`.env`；`.gitignore` 已排除 `build/`、`.dart_tool/`
-  与 `android/key.properties`。
+- **别提交**：`~/hanjingyun.jks`（签名材料）、`.env`、APK；`.gitignore` 已排除 `build/`、`.dart_tool/`、
+  `*.jks`、`*.keystore` 与 `android/key.properties`。
 
 > ⚠️ **历史说明（2026-11-28）**：本仓库历史已用 `git filter-repo` 清洗，移除了曾随早期提交公开的本地文档
 > `sop.md`（含本机路径/口令）以及旧版 README 中关于模型导出与验证的章节，全部 commit 哈希已重写。**旧的 clone / 本地副本需要重新 clone**，
@@ -297,8 +305,30 @@ git push github master:main
 | 架构 | 仅 `arm64-v8a`（构建带 `--target-platform android-arm64`，并过滤 onnxruntime 插件自带的其他 ABI） |
 | 体积 | 106.9 MB → **63.4 MB**（arm64 单架构 + `--obfuscate --split-debug-info`；其中约 34 MB 是端侧 ONNX 模型，已接近下限） |
 | 签名 | `hanjingyun.jks`，证书 SHA-256 `3452C09D…D767A20E`（2.8.0 及更早用的是旧密钥） |
-| 升级 | **签名变了，2.8.0 及更早版本不能覆盖安装**：先卸载旧版再装 2.9.0（会清空本地日程数据） |
+| 升级 | **签名变了，2.8.0 及更早版本不能覆盖安装**：先卸载旧版再装 2.9.0（会清空本地日程数据）；2.9.0 起同签名可覆盖升级 |
+| 更新 | 2.10.0 起可在 App 内自动更新（见 §7.7）；Release 资产名固定 `tasks-shijian-<版本>.apk` |
 | 发布 | 每次发版打 tag 并上传 GitHub Release：<https://github.com/hjy2008/TimeNote/releases> |
+
+### 7.7 应用内自动更新（2.10.0 起）
+
+更新链路（`lib/services/update/` + `ApkInstaller.kt`）：
+
+1. **检查**：启动 3 秒后静默请求
+   `https://gh-proxy.org/https://api.github.com/repos/hjy2008/TimeNote/releases/latest`
+   （镜像失败自动回退直连 GitHub API），与 `AppConstants.appVersion` 比较版本号；
+   同一个版本 24 小时内只查一次，用户点「稍后」的版本不再自动打扰。
+2. **下载**：安装包地址经 `gh-proxy.org` 镜像加速（`https://gh-proxy.org/<原始下载地址>`），
+   失败回退直连；边下边显示进度与 MB，文件落在 App 缓存目录 `update/` 下。
+3. **校验**：下载完成后由原生解析 APK，校验 **包名 + versionName + 签名证书** 与当前应用完全一致，
+   不一致直接删除并拦截（防镜像劫持替换安装包）。
+4. **安装**：弹出安装提示框 → 若没有「安装未知应用」权限，先跳系统授权页，返回 App 自动继续；
+   有权限则通过 FileProvider 交给系统安装器（`REQUEST_INSTALL_PACKAGES` 权限已在 manifest 声明）。
+
+入口：**设置 → 软件更新**（自动检查开关 + 手动检查 + 状态）；发版时 Release 资产请保持
+`tasks-shijian-<版本>.apk` 命名，否则自动更新会按约定文件名拼地址（仍可用，但建议统一）。
+
+> 注意：自动更新走第三方镜像 `gh-proxy.org` 加速，所以下载后必须过签名校验；校验失败时可在弹窗里
+> 打开 GitHub 发布页手动下载。
 
 ---
 
@@ -314,6 +344,12 @@ git push github master:main
 
 ## 8.5 更新日志（近期 git 变更）
 
+- **应用内自动更新 + 通知体验补全 + 新通知图标（2.10.0）**：
+  - **自动更新**：新增 `services/update/`（`UpdateService` + `ApkInstaller` 通道）与原生 `ApkInstaller.kt`——启动后 3 秒静默检查 GitHub 最新 Release（经 `gh-proxy.org` 镜像、失败回退直连，24 小时最多一次），发现新版弹更新弹窗 → 镜像下载（带进度，失败回退直连）→ 校验包名/版本/**签名证书**（防镜像劫持）→ 安装提示框：无「安装未知应用」权限先跳系统授权页、返回 App 自动继续，有权限直接经 FileProvider 拉起系统安装器。「稍后」的版本不再自动打扰；**设置 → 软件更新** 可关自动检查 / 手动检查。manifest 新增 `REQUEST_INSTALL_PACKAGES` 权限、FileProvider（`res/xml/file_paths.xml`）与 `res/drawable-*` 通知图标。
+  - **申请发送通知权限**：设置 → 通知权限 新增「发送通知」卡片（Android 13+ `POST_NOTIFICATIONS`），显示已开启/未开启并可一键申请；原生 `requestNotificationPermission` 改为等用户作答后回真实结果，返回 App 自动重查状态。
+  - **提取失败也发通知**：`ScheduleExtractor` 增加 `lastError`（未配置渠道 / 调用失败 / 模型认为不是日程），管线 `failed` 事件带上原因并在后台发「日程提取失败」通知（来源 / 内容 / 原因，点按回 App 看日志或手动补录）；日志页失败条目也显示具体原因。
+  - **通知图标换新**：状态栏小图标从旧日历矢量图换成与 App 图标同族的品牌剪影（便签卡 + 表盘指针，`assets/branding/notification_icon.svg` → 各密度 `ic_stat_schedule.png`），通知内大图标使用新版彩色 App 图标；`tools/generate_icons.py` 一并生成通知图标。
+  - 测试：新增 `update_service_test.dart`（版本比较 / Release 解析 / 镜像地址）与 `schedule_extractor_test.dart`，`schedule_notifier_test.dart` 补提取失败通知用例，共 66 → **78 例**。
 - **新图标 + 安装包瘦身 + 换签名密钥（2.9.0）**：
   - 图标：SVG 设计（`assets/branding/app_icon.svg`：蓝紫渐变底 + 白色便签 + 蓝色表盘 + 通知红点），`tools/generate_icons.py` 生成 5 档 mipmap PNG 及自适应图标（`mipmap-anydpi-v26` + 渐变 `drawable/ic_launcher_background.xml`）；README 顶部直接展示。
   - 瘦身：只发 `arm64-v8a` 单架构（去掉 armeabi-v7a / x86_64 约 43MB），开启 `--obfuscate --split-debug-info`；onnxruntime 插件自带的 v7a/x86_64 `.so` 用 `defaultConfig.ndk.abiFilters` 过滤（73.4MB → 63.4MB，合计 106.9MB → 63.4MB）。
