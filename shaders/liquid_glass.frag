@@ -2,20 +2,25 @@
 #include <flutter/runtime_effect.glsl>
 
 // ── 液态玻璃高光叠加层（非折射模式）──
-// 与 glass_refraction.frag 共用同一套法线光学：常亮描边改为
-// dot(N,-L) 双瓣镜面高光（迎光侧 + 背光侧内壁反射，侧向归零），
-// 保留菲涅尔 / 双层焦散流光 / 扫光 / 波纹 / 颗粒，动效权重下调。
+// 与 glass_refraction.frag 共用同一套法线光学：
+// dot(N,-L) 双瓣镜面高光（迎光侧 + 背光侧内壁反射，侧向归零）+ 菲涅尔 + 顶部受光。
+//
+// 内部不做流动光带 / 扫光 / 波纹：那些是「假的活」，既费每帧重绘，
+// 又和真实玻璃的静止质感冲突。玻璃体静止，观感靠背后漂移的背景透出来；
+// 交互的「活」由按压凝胶（uPress）提供。
 //
 // uniform 浮点槽位（与 Dart setFloat 顺序严格一致）:
-//   0,1 uSize   2 uTime   3 uRadius   4,5,6 uTint   7 uHighlight
-//   8,9 uLightDir(光线传播方向，-L 指向光源)
+//   0,1 uSize   2 uRadius   3,4,5 uTint   6 uHighlight
+//   7,8 uLightDir(光线传播方向，-L 指向光源)
+//   9,10 uPressPos(局部px)  11 uPress(-0.55..1.30)
 
 uniform vec2  uSize;
-uniform float uTime;
 uniform float uRadius;
 uniform vec3  uTint;
 uniform float uHighlight;
 uniform vec2  uLightDir;
+uniform vec2  uPressPos;
+uniform float uPress;
 
 out vec4 fragColor;
 
@@ -45,7 +50,7 @@ void main() {
     float dx = sdRoundBox(p + vec2(e, 0.0), inner, uRadius)
              - sdRoundBox(p - vec2(e, 0.0), inner, uRadius);
     float dy = sdRoundBox(p + vec2(0.0, e), inner, uRadius)
-             - sdRoundBox(p - vec2(0.0, e), inner, uRadius);
+             - sdRoundBox(p + vec2(0.0, -e), inner, uRadius);
     vec2 nrm = normalize(vec2(dx, dy) + vec2(1e-5));
 
     // 法线点光双瓣：整圈亮边的明暗只由 dot(N,-L) 决定
@@ -60,22 +65,19 @@ void main() {
     float topGlow = smoothstep(0.32, 0.0, uv.y) *
                     smoothstep(0.0, 0.5, uv.x * (1.0 - uv.x));
 
-    // 双层焦散流光
-    float c1 = sin((uv.x * 1.15 + uv.y) * 7.5 - uTime * 1.6);
-    float c2 = sin((uv.x * 0.6 - uv.y * 1.3) * 11.0 + uTime * 1.1);
-    float sheen = pow(clamp(c1 * 0.5 + 0.5, 0.0, 1.0), 6.0) * 0.6
-                + pow(clamp(c2 * 0.5 + 0.5, 0.0, 1.0), 8.0) * 0.4;
+    // ── 按压凝胶：按压点玻璃变薄 → 局部提亮，下陷边缘聚一圈光 ──
+    vec2 pd = frag - uPressPos;
+    float pr = length(pd);
+    float R = 0.60 * min(uSize.x, uSize.y);
+    float bulge = uPress * exp(-(pr * pr) / max(R * R, 1.0));
+    float pressRim = exp(-pow((pr - R * 0.52) / (R * 0.30), 2.0));
+    float pressGel = (bulge * 0.30 + max(bulge, 0.0) * pressRim * 0.26) * inside;
 
-    // 斜向扫光带
-    float sweep = pow(clamp(
-        sin((uv.x + uv.y) * 3.0 - uTime * 0.9) * 0.5 + 0.5, 0.0, 1.0), 14.0);
-
-    // 细微波纹 / 颗粒抖动（避免渐变 banding）
-    float ripple = 0.5 + 0.5 * sin((uv.x + uv.y) * 26.0 + uTime * 0.8);
+    // 颗粒抖动：静态噪声，打散渐变 banding（无时间维）
     float grain = hash21(frag * 0.75) - 0.5;
 
-    float a = (rimLit * 0.90 + fresnel * 0.22 + sheen * 0.18
-             + sweep * 0.14 + topGlow * 0.14 + ripple * 0.025) * uHighlight;
+    float a = (rimLit * 0.90 + fresnel * 0.22 + topGlow * 0.14) * uHighlight
+            + pressGel;
     a = clamp(a, 0.0, 1.0);
 
     vec3 col = mix(vec3(1.0), uTint, 0.30);

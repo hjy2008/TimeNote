@@ -9,16 +9,21 @@
 //   → R/G/B 三通道独立采样色散
 //   → vibrancy 饱和度 / 有色介质吸收+散射染色
 //   → dot(N,-L) 双瓣法线点光高光（无常亮描边）
+//   → 按压凝胶：按压点高斯下陷，径向推移采样 + 下陷环高光
 // 参考：QWEA0/Liquid-Glass-Android 的 GlassLensRenderer.LENS_AGSL
+//
+// 内部不再有流动光带 / 扫光（波浪）：玻璃体本身是静止的，
+// 「活」的观感由背后漂移的背景透过折射产生，同时也省掉每帧重绘。
 //
 // uniform 浮点槽位（与 Dart setFloat 顺序严格一致）:
 //   0,1  uSize           2 uRadius
 //   3,4  uOrigin         5,6 uBgOrigin      7,8 uBgSize
 //   9    uRefract(已按短边钳)
-//   10,11,12 uTint       13 uTime
-//   14   uBevel(已按短边钳)  15 uFalloff
-//   16   uDispersion     17,18 uLightDir
-//   19   uSaturation     20 uTintStrength
+//   10,11,12 uTint
+//   13   uBevel(已按短边钳)  14 uFalloff
+//   15   uDispersion     16,17 uLightDir
+//   18   uSaturation     19 uTintStrength
+//   20,21 uPressPos(局部px)  22 uPress(-0.55..1.30)
 // sampler0: uTexture(背景纹理)
 
 uniform vec2  uSize;
@@ -28,13 +33,14 @@ uniform vec2  uBgOrigin;
 uniform vec2  uBgSize;
 uniform float uRefract;
 uniform vec3  uTint;
-uniform float uTime;
 uniform float uBevel;
 uniform float uFalloff;
 uniform float uDispersion;
 uniform vec2  uLightDir;
 uniform float uSaturation;
 uniform float uTintStrength;
+uniform vec2  uPressPos;
+uniform float uPress;
 uniform sampler2D uTexture;
 
 out vec4 fragColor;
@@ -68,7 +74,7 @@ void main() {
     float dx = sdRoundBox(p + vec2(e, 0.0), inner, uRadius)
              - sdRoundBox(p - vec2(e, 0.0), inner, uRadius);
     float dy = sdRoundBox(p + vec2(0.0, e), inner, uRadius)
-             - sdRoundBox(p - vec2(0.0, e), inner, uRadius);
+             - sdRoundBox(p + vec2(0.0, -e), inner, uRadius);
     vec2 nrm = normalize(vec2(dx, dy) + vec2(1e-5));
 
     // ── 厚度剖面：逆幂(引力透镜)衰减，弯折压在最外几像素 ──
@@ -83,6 +89,14 @@ void main() {
 
     // ── 折射：取外法线的负方向 = 向内采样（iOS 默认）──
     vec2 offset = -nrm * (slope * uRefract);
+
+    // ── 按压凝胶：按压点为中心的高斯下陷，把采样点沿径向推开 ──
+    // uPress<0 是松手后的回弹（表面向外鼓一下），clamp 在 Dart 侧给的区间内
+    vec2 pd = frag - uPressPos;
+    float pr = length(pd);
+    float R = 0.62 * min(uSize.x, uSize.y);
+    float bulge = uPress * exp(-(pr * pr) / max(R * R, 1.0));
+    offset += (pd / max(pr, 1.0)) * bulge * uRefract * 0.55;
 
     // ── 色散：三通道折射率不同，各自采样 ──
     float disp = uDispersion * slope;
@@ -120,14 +134,15 @@ void main() {
         pow(clamp(1.0 - (-d - 3.0) / bandW, 0.0, 1.0), 1.5) * inside;
     float specular = hair * 1.05 * (lobeF + lobeB) + glow * 0.22 * lobeF;
 
-    // ── 保留极低权重的流动光带 / 扫光 / 颗粒，维持「活」的观感 ──
-    vec2 uvn = frag / max(uSize, vec2(1.0));
-    float c1 = sin((uvn.x * 1.15 + uvn.y) * 7.5 - uTime * 1.6);
-    float sheen = pow(clamp(c1 * 0.5 + 0.5, 0.0, 1.0), 6.0);
-    float sweep = pow(clamp(
-        sin((uvn.x + uvn.y) * 3.0 - uTime * 0.9) * 0.5 + 0.5, 0.0, 1.0), 14.0);
+    // ── 按压高光：下陷中心提亮 + 下陷边缘一圈聚光 ──
+    float k = max(bulge, 0.0);
+    float rimR = R * 0.52;
+    float pressRim = exp(-pow((pr - rimR) / (R * 0.30), 2.0));
+    float pressLight = (k * 0.10 + k * pressRim * 0.22) * inside;
+
+    // ── 颗粒抖动：仅用于打散渐变 banding，是静态噪声，不需要时间维 ──
     float grain = fract(sin(dot(frag, vec2(127.1, 311.7))) * 43758.5453) - 0.5;
-    col += vec3(specular + sheen * 0.045 + sweep * 0.035 + grain * 0.012);
+    col += vec3(specular + pressLight + grain * 0.012);
 
     col = clamp(col, 0.0, 1.0);
 

@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 /// 液态玻璃 FragmentProgram 着色器封装。
-/// shader 资源见 shaders/liquid_glass.frag，需在 pubspec 的 flutter.shaders 中声明。
+/// shader 资源见 shaders/*.frag，需在 pubspec 的 flutter.shaders 中声明。
 class LiquidGlassShader {
   LiquidGlassShader._();
   static ui.FragmentProgram? _highlight;
@@ -37,9 +37,12 @@ class LiquidGlassShader {
       _refraction?.fragmentShader();
 }
 
-/// 叠在模糊玻璃层之上的高光着色器层（自带时间动画）
+/// 叠在模糊玻璃层之上的高光着色器层（非折射模式）
 ///
-/// 低功耗：时间量化到 ~30fps + App 后台暂停动画。
+/// **无逐帧动画**：去掉波浪光带后着色器不含时间维，因此不再持有
+/// AnimationController。原先每个可见玻璃控件都要 30 次/秒重建
+/// CustomPaint 并重绘 GPU；现在静止时完全不重绘，
+/// 只在按压（uPress）或参数变化时重绘。
 class GlassShaderOverlay extends StatefulWidget {
   final double radius;
   final Color tint;
@@ -48,90 +51,71 @@ class GlassShaderOverlay extends StatefulWidget {
   /// 光线传播方向；取负后指向光源（默认左上 30° 入射）
   final Offset lightDir;
 
+  /// 按压中心（控件局部坐标）
+  final Offset pressPos;
+
+  /// 按压强度（-0.55..1.30，松手回弹可短暂为负）
+  final double press;
+
   const GlassShaderOverlay({
     super.key,
     required this.radius,
     this.tint = const Color(0xFF8FB4FF),
     this.highlight = 1.0,
     this.lightDir = const Offset(0.866, 0.5),
+    this.pressPos = const Offset(-9999, -9999),
+    this.press = 0,
   });
 
   @override
   State<GlassShaderOverlay> createState() => _GlassShaderOverlayState();
 }
 
-class _GlassShaderOverlayState extends State<GlassShaderOverlay>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final AnimationController _controller;
+class _GlassShaderOverlayState extends State<GlassShaderOverlay> {
   ui.FragmentShader? _shader;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _shader = LiquidGlassShader.createShader();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 12),
-    )..repeat();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      if (!_controller.isAnimating) _controller.repeat();
-    } else if (_controller.isAnimating) {
-      _controller.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _controller.dispose();
-    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final shader = _shader;
     if (shader == null) return const SizedBox.shrink();
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        // 量化到 ~30fps：painter 参数不变则不重绘 GPU
-        final q = (_controller.value * 12.0 * 30).floor() / 30.0;
-        return CustomPaint(
-          size: Size.infinite,
-          painter: _GlassShaderPainter(
-            shader: shader,
-            time: q,
-            radius: widget.radius,
-            tint: widget.tint,
-            highlight: widget.highlight,
-            lightDir: widget.lightDir,
-          ),
-        );
-      },
+    return CustomPaint(
+      size: Size.infinite,
+      painter: _GlassShaderPainter(
+        shader: shader,
+        radius: widget.radius,
+        tint: widget.tint,
+        highlight: widget.highlight,
+        lightDir: widget.lightDir,
+        pressPos: widget.pressPos,
+        press: widget.press,
+      ),
     );
   }
 }
 
 class _GlassShaderPainter extends CustomPainter {
   final ui.FragmentShader shader;
-  final double time;
   final double radius;
   final Color tint;
   final double highlight;
   final Offset lightDir;
+  final Offset pressPos;
+  final double press;
 
   _GlassShaderPainter({
     required this.shader,
-    required this.time,
     required this.radius,
     required this.tint,
     required this.highlight,
     required this.lightDir,
+    required this.pressPos,
+    required this.press,
   });
 
   @override
@@ -143,18 +127,20 @@ class _GlassShaderPainter extends CustomPainter {
     final b = (argb & 0xFF) / 255.0;
 
     // uniform 顺序:
-    // uSize(0,1) uTime(2) uRadius(3) uTint(4,5,6) uHighlight(7)
-    // uLightDir(8,9)
+    // uSize(0,1) uRadius(2) uTint(3,4,5) uHighlight(6)
+    // uLightDir(7,8) uPressPos(9,10) uPress(11)
     shader.setFloat(0, size.width);
     shader.setFloat(1, size.height);
-    shader.setFloat(2, time);
-    shader.setFloat(3, radius);
-    shader.setFloat(4, r);
-    shader.setFloat(5, g);
-    shader.setFloat(6, b);
-    shader.setFloat(7, highlight);
-    shader.setFloat(8, lightDir.dx);
-    shader.setFloat(9, lightDir.dy);
+    shader.setFloat(2, radius);
+    shader.setFloat(3, r);
+    shader.setFloat(4, g);
+    shader.setFloat(5, b);
+    shader.setFloat(6, highlight);
+    shader.setFloat(7, lightDir.dx);
+    shader.setFloat(8, lightDir.dy);
+    shader.setFloat(9, pressPos.dx);
+    shader.setFloat(10, pressPos.dy);
+    shader.setFloat(11, press.clamp(-0.55, 1.30));
 
     final paint = Paint()..shader = shader;
     canvas.drawRect(Offset.zero & size, paint);
@@ -162,9 +148,10 @@ class _GlassShaderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GlassShaderPainter old) =>
-      old.time != time ||
       old.radius != radius ||
       old.tint != tint ||
       old.highlight != highlight ||
-      old.lightDir != lightDir;
+      old.lightDir != lightDir ||
+      old.pressPos != pressPos ||
+      old.press != press;
 }

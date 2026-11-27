@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import 'animations.dart';
 import 'app_theme.dart';
 import 'glass_shader.dart';
 import 'refraction.dart';
@@ -19,8 +18,12 @@ import 'refraction.dart';
 ///   3. 半透明渐变玻璃着色（顶部更亮）
 ///   4. 高光描边 + 程序化高光着色器（非折射模式）
 ///   5. 柔和投影
+///
+/// 按压凝胶：按下时以触点为中心让玻璃「下陷」，折射随之推移、
+/// 下陷边缘聚一圈光；松手用 elasticOut 回弹（允许短暂过冲为负值，
+/// 表面向外鼓一下再落回）。玻璃体本身不再有波浪光带动画。
 /// ─────────────────────────────────────────────────────────────
-class LiquidGlass extends StatelessWidget {
+class LiquidGlass extends StatefulWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double radius;
@@ -43,23 +46,77 @@ class LiquidGlass extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    final borderRadius = BorderRadius.circular(radius);
+  State<LiquidGlass> createState() => _LiquidGlassState();
+}
+
+class _LiquidGlassState extends State<LiquidGlass>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _press;
+  final GlobalKey _glassKey = GlobalKey();
+  Offset _pressPos = const Offset(-9999, -9999);
+  bool _down = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 允许回弹到负值：松手后表面先向外鼓一下再落回（凝胶感）
+    _press = AnimationController(
+      vsync: this,
+      lowerBound: -0.55,
+      upperBound: 1.30,
+      duration: const Duration(milliseconds: 120),
+    );
+  }
+
+  @override
+  void dispose() {
+    _press.dispose();
+    super.dispose();
+  }
+
+  void _onTapDown(TapDownDetails d) {
+    final ro = _glassKey.currentContext?.findRenderObject();
+    if (ro is RenderBox && ro.hasSize) {
+      _pressPos = ro.globalToLocal(d.globalPosition);
+    }
+    if (!_down) setState(() => _down = true);
+    _press.animateTo(1.0,
+        duration: const Duration(milliseconds: 130),
+        curve: Curves.easeOutCubic);
+  }
+
+  void _onTapEnd() {
+    if (!_down) return;
+    setState(() => _down = false);
+    _press.animateTo(0.0,
+        duration: const Duration(milliseconds: 560),
+        curve: Curves.elasticOut);
+  }
+
+  /// 组装玻璃本体。必须在 AnimatedBuilder 内调用，
+  /// 否则按压时拿到的还是上一帧的 _press.value / _pressPos。
+  Widget _buildGlass() {
+    final borderRadius = BorderRadius.circular(widget.radius);
     // 折射模式下玻璃本体自己会做染色 + 饱和度，白色洗底要大幅下调，
     // 否则奶白盖住折射，看起来就是一块磨砂塑料而不是玻璃。
-    final bodyTint = refract ? tint * 0.35 : tint;
+    final bodyTint = widget.refract ? widget.tint * 0.35 : widget.tint;
 
     Widget glass = ClipRRect(
+      key: _glassKey,
       borderRadius: borderRadius,
       child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        filter: ui.ImageFilter.blur(sigmaX: widget.blur, sigmaY: widget.blur),
         child: Stack(
           children: [
             // 真实背景折射（采样离屏背景纹理）
-            if (refract)
+            if (widget.refract)
               Positioned.fill(
                 child: IgnorePointer(
-                  child: BackgroundRefractionLayer(radius: radius),
+                  child: BackgroundRefractionLayer(
+                    radius: widget.radius,
+                    pressPos: _pressPos,
+                    press: _press.value,
+                  ),
                 ),
               ),
             // 玻璃着色
@@ -79,20 +136,24 @@ class LiquidGlass extends StatelessWidget {
               ),
             ),
             // 内容
-            Padding(padding: padding, child: child),
+            Padding(padding: widget.padding, child: widget.child),
             // 高光描边
             Positioned.fill(
               child: IgnorePointer(
                 child: CustomPaint(
-                  painter: _SpecularBorderPainter(radius: radius),
+                  painter: _SpecularBorderPainter(radius: widget.radius),
                 ),
               ),
             ),
             // 程序化高光着色器（折射模式下由折射着色器自带高光，避免叠加过亮）
-            if (!refract)
+            if (!widget.refract)
               Positioned.fill(
                 child: IgnorePointer(
-                  child: GlassShaderOverlay(radius: radius),
+                  child: GlassShaderOverlay(
+                    radius: widget.radius,
+                    pressPos: _pressPos,
+                    press: _press.value,
+                  ),
                 ),
               ),
           ],
@@ -100,7 +161,7 @@ class LiquidGlass extends StatelessWidget {
       ),
     );
 
-    if (shadow) {
+    if (widget.shadow) {
       glass = DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: borderRadius,
@@ -120,11 +181,33 @@ class LiquidGlass extends StatelessWidget {
         child: glass,
       );
     }
-
-    if (onTap != null) {
-      glass = PressableScale(onTap: onTap, child: glass);
-    }
     return glass;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 不可交互的玻璃没有按压状态，直接返回，不挂任何监听
+    if (widget.onTap == null) return _buildGlass();
+
+    // 按压期间才逐帧重建（凝胶形变）；静止时控制器不变 → 零重建
+    return AnimatedBuilder(
+      animation: _press,
+      builder: (context, _) {
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: _onTapDown,
+          onTapUp: (_) => _onTapEnd(),
+          onTapCancel: _onTapEnd,
+          onTap: widget.onTap,
+          child: AnimatedScale(
+            scale: _down ? 0.985 : 1.0,
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOutCubic,
+            child: _buildGlass(),
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -194,10 +277,14 @@ class _BackdropDetailPainter extends CustomPainter {
   bool shouldRepaint(covariant _BackdropDetailPainter old) => false;
 }
 
-/// 动态渐变背景：离屏捕获为纹理供折射采样 + 几团缓慢漂移的模糊光晕 + 暗角
+/// 动态渐变背景：离屏捕获为纹理供折射采样 + 几团缓慢漂移的光晕 + 暗角
 ///
-/// 低功耗：背景动画量化到 ~30fps；App 退到后台时停动画、停离屏捕获
-/// （前台回来自动恢复并补一次快照）；捕获加防重入，避免 GPU 回读叠加。
+/// 内存 / 功耗要点：
+///   * 光晕用 RadialGradient 直接画，**不再用 ImageFiltered 高斯模糊**——
+///     后者每帧要开一个 saveLayer（3 团≈ 10+MB 图层纹理）并跑 3 次大半径
+///     卷积；径向渐变是一次普通填充，零图层、零卷积，观感等价。
+///   * 背景动画量化到 ~30fps；退后台停动画、停离屏捕获。
+///   * 离屏捕获 800ms 一次（原 500ms），带防重入，避免 GPU 回读叠加。
 class GlassBackground extends StatefulWidget {
   final Widget child;
   const GlassBackground({super.key, required this.child});
@@ -228,8 +315,8 @@ class _GlassBackgroundState extends State<GlassBackground>
 
   void _startCapture() {
     _captureTimer?.cancel();
-    // 背景漂移很慢，500ms 足够；后台由生命周期完全停掉
-    _captureTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+    // 背景漂移极慢（18s 一圈），800ms 足够；后台由生命周期完全停掉
+    _captureTimer = Timer.periodic(const Duration(milliseconds: 800), (_) {
       if (!_capturing) _capture();
     });
   }
@@ -280,6 +367,8 @@ class _GlassBackgroundState extends State<GlassBackground>
     super.dispose();
   }
 
+  /// 柔和光晕：径向渐变直接填充，不创建 saveLayer、不做高斯卷积。
+  /// 停点取自高斯衰减的大致形状（1 → 0.55 → 0.18 → 0）。
   Widget _blob({
     double? top,
     double? left,
@@ -294,14 +383,19 @@ class _GlassBackgroundState extends State<GlassBackground>
       left: left,
       right: right,
       bottom: bottom,
-      child: ImageFiltered(
-        imageFilter: ui.ImageFilter.blur(sigmaX: 70, sigmaY: 70),
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: color.withOpacity(opacity),
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            colors: [
+              color.withOpacity(opacity),
+              color.withOpacity(opacity * 0.55),
+              color.withOpacity(opacity * 0.18),
+              color.withOpacity(0),
+            ],
+            stops: const [0.0, 0.42, 0.72, 1.0],
           ),
         ),
       ),
@@ -370,7 +464,7 @@ class _GlassBackgroundState extends State<GlassBackground>
       child: AnimatedBuilder(
         animation: _controller,
         builder: (context, child) {
-          // 量化到 ~30fps：同一档内 widget 树不变，ImageFiltered 不重新光栅化
+          // 量化到 ~30fps：同一档内 widget 树不变，不重新光栅化
           final q = (_controller.value * 18.0 * 30).floor() / (18.0 * 30);
           final t = q * 2 * math.pi;
           return Stack(

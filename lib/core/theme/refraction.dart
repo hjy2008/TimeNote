@@ -37,10 +37,14 @@ class RefractionScope
 /// 真实背景折射层（Liquid Glass 2.0 光学模型）
 ///
 /// 采样离屏背景纹理，按圆角玻璃 SDF 法线做逆幂剖面的向内折射、
-/// 三通道色散、vibrancy 饱和度、有色介质染色与法线点光双瓣高光。
+/// 三通道色散、vibrancy 饱和度、有色介质染色、法线点光双瓣高光，
+/// 以及按压凝胶形变。
 ///
-/// 低功耗：时间 uniform 量化到 30fps，参数不变时 `shouldRepaint=false`
-/// 不触发 GPU 重绘；App 退到后台时暂停动画（与 Android 侧常驻通知服务无关）。
+/// **无逐帧动画**：去掉波浪光带后着色器不含时间维，
+/// 因此不再持有 AnimationController —— 这是本层最大的开销来源
+/// （原先每个可见玻璃卡都要 30 次/秒 重建 CustomPaint 并重绘 GPU）。
+/// 现在只有背景快照变化时才重绘（`shouldRepaint` 比对 snapshot）。
+///
 /// 无快照（或着色器不可用）时绘制为空，自动回退到下方模糊玻璃。
 class BackgroundRefractionLayer extends StatefulWidget {
   final double radius;
@@ -67,6 +71,12 @@ class BackgroundRefractionLayer extends StatefulWidget {
   /// 玻璃本体染色强度（0–1）
   final double tintStrength;
 
+  /// 按压中心（控件局部坐标）
+  final Offset pressPos;
+
+  /// 按压强度：按下→1，松手回弹可短暂为负（Dart 侧钳在 -0.55..1.30）
+  final double press;
+
   const BackgroundRefractionLayer({
     super.key,
     required this.radius,
@@ -78,6 +88,8 @@ class BackgroundRefractionLayer extends StatefulWidget {
     this.lightDir = const Offset(0.866, 0.5),
     this.saturation = 1.12,
     this.tintStrength = 0.12,
+    this.pressPos = const Offset(-9999, -9999),
+    this.press = 0,
   });
 
   @override
@@ -85,10 +97,9 @@ class BackgroundRefractionLayer extends StatefulWidget {
       _BackgroundRefractionLayerState();
 }
 
-class _BackgroundRefractionLayerState extends State<BackgroundRefractionLayer>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+class _BackgroundRefractionLayerState
+    extends State<BackgroundRefractionLayer> {
   final GlobalKey _key = GlobalKey();
-  late final AnimationController _time;
   final ui.FragmentShader? _shader =
       LiquidGlassShader.createRefractionShader();
   Rect? _globalRect;
@@ -96,23 +107,7 @@ class _BackgroundRefractionLayerState extends State<BackgroundRefractionLayer>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _time = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 12),
-    )..repeat();
-    _time.addListener(_measure);
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    // 后台不跑装饰动画：省电，回前台自动恢复
-    if (state == AppLifecycleState.resumed) {
-      if (!_time.isAnimating) _time.repeat();
-    } else if (_time.isAnimating) {
-      _time.stop();
-    }
   }
 
   void _measure() {
@@ -123,52 +118,38 @@ class _BackgroundRefractionLayerState extends State<BackgroundRefractionLayer>
   }
 
   @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _time.removeListener(_measure);
-    _time.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final shader = _shader;
     if (shader == null) return const SizedBox.shrink();
     final snapshot = RefractionScope.of(context);
     if (snapshot == null || !snapshot.ready) return const SizedBox.shrink();
-    return AnimatedBuilder(
-      animation: _time,
-      builder: (context, _) {
-        // 量化到 ~30fps：值不变时 painter 参数相同 → shouldRepaint=false，
-        // CustomPaint 复用上一帧 picture，静止时零 GPU 重绘
-        final q = (_time.value * 12.0 * 30).floor() / 30.0;
-        return CustomPaint(
-          key: _key,
-          size: Size.infinite,
-          painter: _RefractionPainter(
-            shader: shader,
-            time: q,
-            radius: widget.radius,
-            refract: widget.refractStrength,
-            bevel: widget.bevel,
-            falloff: widget.falloff,
-            dispersion: widget.dispersion,
-            lightDir: widget.lightDir,
-            saturation: widget.saturation,
-            tintStrength: widget.tintStrength,
-            tint: widget.tint,
-            snapshot: snapshot,
-            rectGetter: () => _globalRect,
-          ),
-        );
-      },
+    // 快照或尺寸变了才需要重新测量全局位置
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    return CustomPaint(
+      key: _key,
+      size: Size.infinite,
+      painter: _RefractionPainter(
+        shader: shader,
+        radius: widget.radius,
+        refract: widget.refractStrength,
+        bevel: widget.bevel,
+        falloff: widget.falloff,
+        dispersion: widget.dispersion,
+        lightDir: widget.lightDir,
+        saturation: widget.saturation,
+        tintStrength: widget.tintStrength,
+        tint: widget.tint,
+        pressPos: widget.pressPos,
+        press: widget.press,
+        snapshot: snapshot,
+        rectGetter: () => _globalRect,
+      ),
     );
   }
 }
 
 class _RefractionPainter extends CustomPainter {
   final ui.FragmentShader shader;
-  final double time;
   final double radius;
   final double refract;
   final double bevel;
@@ -178,12 +159,13 @@ class _RefractionPainter extends CustomPainter {
   final double saturation;
   final double tintStrength;
   final Color tint;
+  final Offset pressPos;
+  final double press;
   final BackgroundSnapshot snapshot;
   final Rect? Function() rectGetter;
 
   _RefractionPainter({
     required this.shader,
-    required this.time,
     required this.radius,
     required this.refract,
     required this.bevel,
@@ -193,6 +175,8 @@ class _RefractionPainter extends CustomPainter {
     required this.saturation,
     required this.tintStrength,
     required this.tint,
+    required this.pressPos,
+    required this.press,
     required this.snapshot,
     required this.rectGetter,
   });
@@ -219,27 +203,29 @@ class _RefractionPainter extends CustomPainter {
             0.7 * minDim * math.min(1.0, minDim / 110.0)));
 
     // uniform 槽位需与 glass_refraction.frag 严格一致
-    shader.setFloat(0, size.width);
+    shader.setFloat(0, size.width);          // uSize
     shader.setFloat(1, size.height);
-    shader.setFloat(2, radius);
-    shader.setFloat(3, rect.left);
+    shader.setFloat(2, radius);              // uRadius
+    shader.setFloat(3, rect.left);           // uOrigin
     shader.setFloat(4, rect.top);
-    shader.setFloat(5, snapshot.origin.dx);
+    shader.setFloat(5, snapshot.origin.dx);  // uBgOrigin
     shader.setFloat(6, snapshot.origin.dy);
-    shader.setFloat(7, snapshot.size.width);
+    shader.setFloat(7, snapshot.size.width); // uBgSize
     shader.setFloat(8, snapshot.size.height);
-    shader.setFloat(9, refr);
-    shader.setFloat(10, r);
+    shader.setFloat(9, refr);                // uRefract
+    shader.setFloat(10, r);                  // uTint
     shader.setFloat(11, g);
     shader.setFloat(12, b);
-    shader.setFloat(13, time);
-    shader.setFloat(14, bev);
-    shader.setFloat(15, falloff);
-    shader.setFloat(16, dispersion);
-    shader.setFloat(17, lightDir.dx);
-    shader.setFloat(18, lightDir.dy);
-    shader.setFloat(19, saturation);
-    shader.setFloat(20, tintStrength);
+    shader.setFloat(13, bev);                // uBevel
+    shader.setFloat(14, falloff);            // uFalloff
+    shader.setFloat(15, dispersion);         // uDispersion
+    shader.setFloat(16, lightDir.dx);        // uLightDir
+    shader.setFloat(17, lightDir.dy);
+    shader.setFloat(18, saturation);         // uSaturation
+    shader.setFloat(19, tintStrength);       // uTintStrength
+    shader.setFloat(20, pressPos.dx);        // uPressPos
+    shader.setFloat(21, pressPos.dy);
+    shader.setFloat(22, press.clamp(-0.55, 1.30)); // uPress
     shader.setImageSampler(0, img);
 
     final paint = Paint()..shader = shader;
@@ -248,7 +234,6 @@ class _RefractionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RefractionPainter old) =>
-      old.time != time ||
       old.snapshot != snapshot ||
       old.radius != radius ||
       old.refract != refract ||
@@ -258,5 +243,7 @@ class _RefractionPainter extends CustomPainter {
       old.lightDir != lightDir ||
       old.saturation != saturation ||
       old.tintStrength != tintStrength ||
-      old.tint != tint;
+      old.tint != tint ||
+      old.pressPos != pressPos ||
+      old.press != press;
 }
