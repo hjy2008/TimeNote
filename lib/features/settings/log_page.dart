@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/theme/animations.dart';
 import '../../core/theme/liquid_glass.dart';
+import '../../core/theme/press_scale.dart';
 import '../../data/repositories/channel_repository.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../services/background/notification_bridge.dart';
@@ -319,12 +320,14 @@ class _HoldToClearPillState extends State<_HoldToClearPill>
   @override
   Widget build(BuildContext context) {
     final fg = context.fg(0.85);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => _startHold(),
-      onTapUp: (_) => _cancelHold(),
-      onTapCancel: _cancelHold,
-      child: AnimatedBuilder(
+    // 按住弹性放大 1.3 倍，松手弹性恢复
+    return PressScale(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => _startHold(),
+        onTapUp: (_) => _cancelHold(),
+        onTapCancel: _cancelHold,
+        child: AnimatedBuilder(
         animation: Listenable.merge([_progress, _shake]),
         builder: (context, _) {
           // 走满后的左右轻震（衰减正弦）
@@ -380,6 +383,7 @@ class _HoldToClearPillState extends State<_HoldToClearPill>
             ),
           );
         },
+      ),
       ),
     );
   }
