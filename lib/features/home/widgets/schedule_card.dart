@@ -53,12 +53,15 @@ class ScheduleCard extends StatelessWidget {
         destructive: true,
         onTap: () => onDelete?.call());
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: 14),
-      child: LiquidGlass(
-        onTap: onTap,
-        refract: true,
-        padding: EdgeInsets.all(16),
+    // RepaintBoundary：列表滚动时平移已光栅化的卡片，不再整卡重绘
+    return RepaintBoundary(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: 14),
+        child: LiquidGlass(
+          onTap: onTap,
+          refract: true,
+          blur: 12,
+          padding: EdgeInsets.all(16),
         onLongPressStart: (rect) => GlassMenu.show(
           context,
           anchor: rect,
@@ -157,6 +160,7 @@ class ScheduleCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

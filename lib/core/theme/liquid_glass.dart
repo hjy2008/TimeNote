@@ -187,59 +187,67 @@ class _LiquidGlassState extends State<LiquidGlass>
     Widget glass = ClipRRect(
       key: _glassKey,
       borderRadius: borderRadius,
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: widget.blur, sigmaY: widget.blur),
-        child: Stack(
-          children: [
-            // 真实背景折射（采样离屏背景纹理）
-            if (widget.refract)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: BackgroundRefractionLayer(
-                    radius: radius,
-                    pressPos: _pressPos,
-                    press: _press.value,
+      child: RepaintBoundary(
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: widget.blur, sigmaY: widget.blur),
+          child: Stack(
+            children: [
+              // 真实背景折射（采样离屏背景纹理）
+              if (widget.refract)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    // RepaintBoundary 隔离：按压逐帧重绘折射层时，
+                    // 不再把 BackdropFilter 的模糊层标脏（否则每帧重算整块模糊）
+                    child: RepaintBoundary(
+                      child: BackgroundRefractionLayer(
+                        radius: radius,
+                        pressPos: _pressPos,
+                        press: _press.value,
+                      ),
+                    ),
                   ),
                 ),
-              ),
             // 玻璃着色
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: borderRadius,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Colors.white.withOpacity(bodyTint),
-                      Colors.white.withOpacity(bodyTint * 0.22),
-                    ],
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: borderRadius,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Colors.white.withOpacity(bodyTint),
+                        Colors.white.withOpacity(bodyTint * 0.22),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            // 内容
-            Padding(padding: widget.padding, child: widget.child),
-            // 高光描边
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: _SpecularBorderPainter(radius: radius),
-                ),
-              ),
-            ),
-            // 程序化高光着色器（折射模式下由折射着色器自带高光，避免叠加过亮）
-            if (!widget.refract)
+              // 内容
+              Padding(padding: widget.padding, child: widget.child),
+              // 高光描边
               Positioned.fill(
                 child: IgnorePointer(
-                  child: GlassShaderOverlay(
-                    radius: radius,
-                    pressPos: _pressPos,
-                    press: _press.value,
+                  child: CustomPaint(
+                    painter: _SpecularBorderPainter(radius: radius),
                   ),
                 ),
               ),
-          ],
+              // 程序化高光着色器（折射模式下由折射着色器自带高光，避免叠加过亮）
+              if (!widget.refract)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: RepaintBoundary(
+                      child: GlassShaderOverlay(
+                        radius: radius,
+                        pressPos: _pressPos,
+                        press: _press.value,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

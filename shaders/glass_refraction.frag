@@ -98,13 +98,18 @@ void main() {
     float bulge = uPress * exp(-(pr * pr) / max(R * R, 1.0));
     offset += (pd / max(pr, 1.0)) * bulge * uRefract * 0.55;
 
-    // ── 色散：三通道折射率不同，各自采样 ──
+    // ── 色散：三通道折射率不同，各自采样（关掉时只采样一次）──
     float disp = uDispersion * slope;
-    vec3 bg = vec3(
-        texture(uTexture, bgUv(frag + offset * (1.0 - disp))).r,
-        texture(uTexture, bgUv(frag + offset)).g,
-        texture(uTexture, bgUv(frag + offset * (1.0 + disp))).b
-    );
+    vec3 bg;
+    if (disp < 0.003) {
+        bg = texture(uTexture, bgUv(frag + offset)).rgb;
+    } else {
+        bg = vec3(
+            texture(uTexture, bgUv(frag + offset * (1.0 - disp))).r,
+            texture(uTexture, bgUv(frag + offset)).g,
+            texture(uTexture, bgUv(frag + offset * (1.0 + disp))).b
+        );
+    }
 
     // ── vibrancy 饱和度：低饱和多提、高饱和少提、高光保护 ──
     float lum0 = dot(bg, vec3(0.2126, 0.7152, 0.0722));
