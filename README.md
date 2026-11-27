@@ -3,7 +3,7 @@
 > 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 卡片式界面呈现。
 > 全流程低功耗：最耗电的大模型只在「确实是日程」时被调用，本地判定单条仅约 6ms。
 
-> **当前版本：2.5.0**（`2.5.0+7`）。
+> **当前版本：2.6.0**（`2.6.0+8`）。
 > **版本规则**：每新增一个功能，次版本号（第二位）+1（如 2.1.0 → 2.2.0）；每修复一个 bug，修订号（第三位）+1（如 2.1.0 → 2.1.1）；同时有功能与修复时按功能走次版本号；`+` 后的构建号每次发版 +1。
 
 <p align="center">
@@ -90,6 +90,7 @@ tasks-flutter/
 │   │   │   └── schedule_extractor.dart      # Tier3 抽取
 │   │   ├── background/
 │   │   │   ├── notification_bridge.dart     # 原生↔Dart 通道
+│   │   │   ├── message_guard.dart           # ★自启动/关联启动/后台白名单状态与跳转
 │   │   │   └── notification_pipeline.dart   # ★编排：判定即提取
 │   │   └── notifications/
 │   │       └── schedule_notifier.dart       # ★成功添加日程通知（含优先级按钮）
@@ -101,14 +102,16 @@ tasks-flutter/
 │       ├── home/widgets/pinned_section.dart # ★「最近」置顶切换动画
 │       ├── detail/detail_page.dart          # 详情
 │       └── settings/
-│           ├── settings_page.dart           # 设置（阈值/权限/渠道/外观/日志）
+│           ├── settings_page.dart           # 设置（阈值/权限/消息保障/渠道/外观/日志）
+│           ├── message_guard_page.dart      # ★消息保障中心（4 个系统开关）
 │           ├── log_page.dart                # 日志页（处理记录 + 清空）
 │           ├── llm_channels_page.dart       # 渠道列表
 │           └── llm_channel_page.dart        # ★「添加渠道」表单（复刻参考图）
 ├── android/app/src/main/
-│   ├── AndroidManifest.xml                  # 通知服务声明
+│   ├── AndroidManifest.xml                  # 通知服务声明 + 电池白名单权限
 │   └── kotlin/com/example/tasks_flutter/
 │       ├── MainActivity.kt                  # 通道注册
+│       ├── MessageGuard.kt                  # ★自启动/关联启动/电池优化跳转
 │       └── ScheduleNotificationListener.kt  # 通知监听服务
 ├── assets/models/
 │   ├── structbert_zeroshot.onnx             # 33.5MB 端侧模型
@@ -124,6 +127,7 @@ tasks-flutter/
 │   ├── priority_ui_test.dart                # ★优先级颜色 / 过滤器 / 置顶联动
 │   ├── pinned_animation_test.dart           # ★置顶切换动画回归
 │   ├── schedule_notifier_test.dart          # ★成功添加日程通知 / 优先级按钮
+│   ├── message_guard_test.dart              # ★消息保障状态 / 系统跳转 / 确认持久化
 │   └── support/test_fakes.dart              # 测试假仓库 / 测试窗口工具
 └── tools/
     ├── export_onnx.py                       # 模型导出 + 数值验证
@@ -138,6 +142,7 @@ tasks-flutter/
 |------|------|
 | UI | Flutter 3.x + 卡片式组件（GlassCard）+ 纯 Flutter 动画 |
 | 通知监听 | Kotlin `NotificationListenerService`（EventChannel → Dart） |
+| 系统开关 | MethodChannel 原生桥（电池优化状态查询 / 厂商自启动页跳转） |
 | 端侧分类 | structbert-tiny → ONNX → `onnxruntime` Dart 插件 |
 | 大模型 | 自定义渠道，支持 **OpenAI / Anthropic / Responses** 三种协议 |
 | 存储 | SQLite（sqflite） |
@@ -170,6 +175,7 @@ tasks-flutter/
 - **卡片质感（GlassCard）**：半透明填充（深浅色自适应）+ 细描边 + 轻投影；无模糊、无折射、无着色器，渲染开销极低。
 - **背景**：纯静态——深浅色渐变 + 极淡点阵 + 暗角，零动画、零离屏捕获，空闲时 GPU 负载为 0。
 - **长按菜单（GlassMenu）**：干净卡片菜单，图标 + 文案 + 分隔线；长按弹出瞬间给一次实体震动（`HapticFeedback.mediumImpact`），弹出动画 140ms `easeOutCubic` 快弹（前快后缓，起始 0.90 缩放 + 10px 位移）；支持「松手保留 / 松手消失」两种模式（设置页可切换）。
+- **消息保障（后台保活）**：设置 →「消息保障」集中管理 4 个开关——通知使用权（实时查）、后台白名单（实时查，没加入时一键弹「忽略电池优化」系统确认框）、自启动 / 关联启动（Android 没有查询接口，按厂商拉起安全中心 / 手机管家对应页面，跳转失败回退应用详情，返回后点「我已开启」记录确认）。顶部显示「消息保障 x/4」进度，进页面 / 从系统设置返回自动刷新；全部开启后重启手机、清理后台也不容易漏通知。
 - **最近置顶**：「最近」只从**未完成**的日程里选距今天最近的一条（同距离未来优先于过去；仍相同则按**接收到消息的时间先后**，先收到的优先）。把置顶那条标记完成后自动顺延给下一条最近的，取消完成又会回到置顶；完成 / 取消完成即时生效。
 - **置顶切换动画**：置顶换人时新旧卡片交叉过渡——新卡片从上方轻落 + 淡入放大，旧卡片淡出收缩（`AnimatedSwitcher` 360ms）；卡片高度不同用 `AnimatedSize` 平滑过渡；「最近」图标做一次放大脉冲、文字闪一下蓝色微光，提醒「置顶换人了」。动画只在置顶真的变化时触发（标记非置顶日程不会触发），封装在 `home/widgets/pinned_section.dart`，新增 `pinned_animation_test.dart` 回归测试。
 - **优先级**：每条日程分「紧急（红）/ 中等（黄）/ 一般（蓝）」三档，颜色体现在卡片左侧图标（完成后变灰）；识别出的日程默认「一般（蓝）」。过滤器第二行可按优先级筛选（与完成状态可叠加，点已选中的再点一次取消筛选）；详情页有三档选择器，卡片长按菜单也能直接「设为紧急 / 设为中等 / 设为一般」，SQLite 持久化（`schedules.priority`，DB v4，旧数据统一回落为「一般」）。
@@ -196,8 +202,11 @@ flutter pub get
 
 将本仓库自带的原生文件放回 `flutter create` 生成的工程对应路径：
 - `android/app/src/main/kotlin/com/example/tasks_flutter/MainActivity.kt`
+- `android/app/src/main/kotlin/com/example/tasks_flutter/MessageGuard.kt`
 - `android/app/src/main/kotlin/com/example/tasks_flutter/ScheduleNotificationListener.kt`
-- `android/app/src/main/AndroidManifest.xml`（合并 `<service ...NotificationListenerService>` 声明）
+- `android/app/src/main/kotlin/com/example/tasks_flutter/PriorityActionReceiver.kt`
+- `android/app/src/main/kotlin/com/example/tasks_flutter/PendingPriorityStore.kt`
+- `android/app/src/main/AndroidManifest.xml`（合并 `<service ...NotificationListenerService>` 与相关权限声明）
 
 ### 7.2 运行
 
@@ -208,6 +217,8 @@ flutter run --dart-define=LLM_API_KEY=            # 不注入也行，先在 App
 首次启动后：进入系统「设置 → 通知 → 通知使用权」为本 App 授权（或点设置页「去授权」），
 再在 App 设置里添加一个大模型渠道，即可开始识别通知。
 首次成功添加日程时会请求「通知」权限（Android 13+），用于「成功添加日程」提醒与优先级按钮。
+建议再到 **设置 → 消息保障** 把「自启动 / 关联启动 / 后台白名单」打开（尤其小米、华为等会清理后台的机型）：
+否则关掉 App 或重启手机后，通知监听可能被系统冻结，时笺会漏消息。
 
 ### 7.3 模型（已随仓库提供）
 
@@ -225,7 +236,7 @@ python tools/verify_onnx.py        # 独立验证
 
 ```bash
 flutter analyze          # 要求 error 数为 0（info/warning 不阻塞）
-flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 共 45 例
+flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 / 消息保障 共 52 例
 ```
 
 > Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
@@ -246,6 +257,7 @@ flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动�
 
 ## 8.5 更新日志（近期 git 变更）
 
+- **消息保障中心：自启动 / 关联启动 / 后台白名单**（2.6.0）：新增「设置 → 消息保障」页面，把决定后台能否持续收通知的系统开关集中管理——① 通知使用权（实时查询）；② 后台白名单（`PowerManager.isIgnoringBatteryOptimizations` 实时查询，没加入时直接弹「忽略电池优化」系统确认框，MIUI 屏蔽弹窗时回退省电策略页）；③ 自启动、④ 关联启动（Android 无查询接口，按厂商拉起安全中心 / 手机管家页面，跳转失败回退应用详情，由用户点「我已开启」确认并 SQLite 持久化，键 `guard_autostart_ok` / `guard_associate_ok`）。原生新增 `MessageGuard.kt`（MethodChannel `tasks_flutter/message_guard`，厂商映射：小米/红米、华为/荣耀、OPPO/realme/一加、vivo/iQOO、魅族、三星、华硕、乐视、诺基亚、传音），manifest 增加 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`。页面顶部显示「消息保障 x/4」进度、从系统设置返回自动重查；设置页新增摘要卡片，新增 `test/message_guard_test.dart`（7 例）。顺带修复关于页版本号长期停留在 2.1.0 的问题（改读 `AppConstants.appVersion`）。
 - **长按菜单震动 + 弹窗提速**（2.5.0）：长按卡片、菜单出现的那一刻给一次实体震动（`HapticFeedback.mediumImpact`，统一放在 `GlassMenu.show` 里，所有长按菜单都生效）；弹出动画从 240ms 线性收到 **140ms `easeOutCubic`**（前快后缓、收尾不拖尾），起始位移 14→10px、起始缩放 0.86→0.90，观感更跟手。新增 `test/glass_menu_test.dart`：mock `SystemChannels.platform` 断言长按后正好震动一次；断言 70ms 时仍在过渡、150ms 内完全就位（旧 240ms 动画此时还没结束）。
 - **成功添加日程通知 + 通知内设优先级**（2.4.0）：`ScheduleRepository.add` 落库成功后经 `ScheduleNotifier`（MethodChannel `tasks_flutter/notification_methods`）让 MainActivity 发系统通知——标题「成功添加日程」，正文 `标题 · 时间 · 地点`（BigText 展开为三行），带「紧急 / 中等 / 一般」三个按钮。按钮由 `PriorityActionReceiver`（不拉起 App）写入 `PendingPriorityStore`（SharedPreferences，同日程只留最后一次），App 运行中经广播 → `onPriorityAction` → `applyPending()` 立即刷新；没运行则 `main()` 启动时补上。Android 13+ 首次发送自动申请 `POST_NOTIFICATIONS`，`onRequestPermissionsResult` 授予后回调补发。新增 `test/schedule_notifier_test.dart`（6 例），APK 内已核验 receiver / 小图标资源 / dex 字符串。
 - **置顶切换动画**（2.3.0）：新增 `home/widgets/pinned_section.dart`——「最近」置顶换人时用 `AnimatedSwitcher` 做交叉过渡（新卡从上方轻落 + 淡入放大，旧卡淡出收缩，360ms），高度变化交给 `AnimatedSize`；「最近」的闪电图标做一次 sin 波形脉冲、文字闪蓝色微光。首页 `_buildGroups` 抽出 `buildCard()`，置顶卡片改由 `PinnedSection` 渲染；新增 `pinned_animation_test.dart`（切换中两卡共存、动画后只剩新置顶、图标脉冲、置顶不变不触发），测试公共假仓库抽到 `test/support/test_fakes.dart`。
