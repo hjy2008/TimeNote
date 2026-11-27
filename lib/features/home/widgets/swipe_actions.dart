@@ -3,9 +3,10 @@ import 'package:flutter/services.dart';
 
 /// 列表行的左右滑动手势容器。
 ///
-/// 交互约定（方向固定，不提供对调）：
-/// · 右滑 → 左缘露出绿色「标记完成 / 取消完成」条；松手过阈值切换完成状态
-/// · 左滑 → 右缘露出红色「删除」条；松手过阈值播放退场动画后删除
+/// 交互约定（两侧动作可由 [swapSides] 对调，设置页「滑动操作」控制）：
+/// · 默认：右滑 → 左缘绿色「标记完成 / 取消完成」，左滑 → 右缘红色「删除」
+/// · 对调：左滑 → 左缘绿色「标记完成 / 取消完成」，右滑 → 右缘红色「删除」
+/// · 完成侧松手过阈值切换完成状态；删除侧松手过阈值播放退场动画后删除
 /// · 拖动跟手，超过条宽后带阻尼；未过阈值松手回弹；快速轻甩也可触发
 /// · 点击：已展开时先归位，否则交给 [onTap]
 /// · 删除退场：卡片向删除侧滑出并淡出，随后高度收缩到 0，下方行平滑补位
@@ -33,6 +34,11 @@ class SwipeActions extends StatefulWidget {
   /// 操作条完全露出时的宽度，也是拖动主行程
   final double actionWidth;
 
+  /// 是否对调两侧动作：
+  ///   false（默认）= 右滑标记完成、左滑删除
+  ///   true          = 左滑标记完成、右滑删除
+  final bool swapSides;
+
   const SwipeActions({
     super.key,
     required this.child,
@@ -42,6 +48,7 @@ class SwipeActions extends StatefulWidget {
     this.onTap,
     this.barBottomInset = 0,
     this.actionWidth = 108,
+    this.swapSides = false,
   });
 
   @override
@@ -58,7 +65,13 @@ class _SwipeActionsState extends State<SwipeActions>
   static const Color _deleteColor = Color(0xFFFF3B30); // 红
   static const double _cardRadius = 24;
 
-  /// 当前水平位移（正 = 向右 / 完成侧，负 = 向左 / 删除侧）
+  /// 正位移（右侧拉出 = 左缘条）是否是「标记完成」侧
+  bool get _doneOnLeft => !widget.swapSides;
+
+  /// 删除动作所在方向：-1 = 左侧（默认），+1 = 右侧（对调后）
+  double get _deleteDir => widget.swapSides ? 1.0 : -1.0;
+
+  /// 当前水平位移（正 = 左缘条露出，负 = 右缘条露出）
   final ValueNotifier<double> _dx = ValueNotifier<double>(0);
 
   late final AnimationController _settle;
@@ -150,17 +163,22 @@ class _SwipeActionsState extends State<SwipeActions>
     if (_busy) return;
     final dx = _dx.value;
     final vx = d.primaryVelocity ?? 0;
-    // 过阈值，或快速轻甩（位移过半阈值）即触发
-    final wantDone =
-        dx >= _doneTrigger || (vx > 900 && dx > _doneTrigger * 0.5);
-    final wantDelete =
-        dx <= -_deleteTrigger || (vx < -900 && dx < -_deleteTrigger * 0.5);
-    if (wantDone) {
-      _triggerDone();
-    } else if (wantDelete) {
-      _triggerDelete();
-    } else {
+    final positive = dx > 0; // 正位移 = 左缘条露出
+    final doneSide = positive == _doneOnLeft;
+    final distance = dx.abs();
+    final trigger = doneSide ? _doneTrigger : _deleteTrigger;
+
+    // 过阈值，或同向快速轻甩（位移过半阈值）即触发
+    final flickSameWay = positive ? vx > 900 : vx < -900;
+    final triggered =
+        distance >= trigger || (flickSameWay && distance > trigger * 0.5);
+
+    if (!triggered) {
       _animateBack();
+    } else if (doneSide) {
+      _triggerDone();
+    } else {
+      _triggerDelete();
     }
   }
 
@@ -224,7 +242,7 @@ class _SwipeActionsState extends State<SwipeActions>
         .transform(((exitT - 0.55) / 0.45).clamp(0.0, 1.0));
 
     final double cardDx = _exiting
-        ? _exitFrom + (-_width * 1.05 - _exitFrom) * slide
+        ? _exitFrom + (_deleteDir * _width * 1.05 - _exitFrom) * slide
         : _dx.value;
     final double cardOpacity =
         _exiting ? (1 - slide * 0.95).clamp(0.0, 1.0) : 1.0;
@@ -260,7 +278,7 @@ class _SwipeActionsState extends State<SwipeActions>
           color: _deleteColor,
           icon: Icons.delete_outline_rounded,
           label: '删除',
-          leading: false,
+          leading: _deleteDir > 0,
           full: true,
           armed: true,
         ),
@@ -271,23 +289,24 @@ class _SwipeActionsState extends State<SwipeActions>
     final revealed = dx.abs();
     if (revealed < 0.5) return null;
 
-    final doneSide = dx > 0;
-    final trigger = doneSide ? _doneTrigger : _deleteTrigger;
+    final positive = dx > 0; // 正位移 = 左缘条露出
+    final leadingIsDone = positive == _doneOnLeft;
+    final trigger = leadingIsDone ? _doneTrigger : _deleteTrigger;
     return Positioned(
-      left: doneSide ? 0 : null,
-      right: doneSide ? null : 0,
+      left: positive ? 0 : null,
+      right: positive ? null : 0,
       top: 0,
       bottom: inset,
       width: revealed,
       child: _barLayer(
-        color: doneSide ? _doneColor : _deleteColor,
-        icon: doneSide
+        color: leadingIsDone ? _doneColor : _deleteColor,
+        icon: leadingIsDone
             ? (widget.completed ? Icons.undo_rounded : Icons.check_rounded)
             : Icons.delete_outline_rounded,
-        label: doneSide
+        label: leadingIsDone
             ? (widget.completed ? '取消完成' : '标记完成')
             : '删除',
-        leading: doneSide,
+        leading: positive,
         full: false,
         armed: revealed >= trigger,
       ),

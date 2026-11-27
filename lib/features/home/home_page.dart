@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/app_settings.dart';
 import '../../core/theme/animations.dart';
 import '../../core/theme/liquid_glass.dart';
 import '../../data/models/schedule_item.dart';
@@ -48,7 +49,8 @@ class _HomePageState extends State<HomePage> {
         body: SafeArea(
           bottom: false,
           child: ListenableBuilder(
-            listenable: repository,
+            // 同时监听设置：滑动方向对调后立刻作用到已挂载的列表卡片
+            listenable: Listenable.merge([repository, AppSettings.instance]),
             builder: (context, _) {
               final all = repository.items;
               final items = switch (_filter) {

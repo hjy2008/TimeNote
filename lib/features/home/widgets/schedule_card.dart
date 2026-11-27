@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/app_settings.dart';
 import '../../../core/theme/glass_menu.dart';
 import '../../../core/theme/liquid_glass.dart';
 import '../../../data/models/schedule_item.dart';
@@ -101,6 +102,8 @@ class _ScheduleCardState extends State<ScheduleCard>
     return RepaintBoundary(
       child: SwipeActions(
         completed: item.completed,
+        // 设置页「滑动操作」可对调两侧动作（AppSettings 变更会重建主页列表）
+        swapSides: AppSettings.instance.swipeSwap,
         onTap: widget.onTap,
         onToggleDone: widget.onToggleDone,
         onDelete: widget.onDelete,

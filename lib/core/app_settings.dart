@@ -15,6 +15,11 @@ class AppSettings extends ChangeNotifier {
   /// 主题模式：'system' = 跟随系统（默认），'light' = 浅色，'dark' = 深色
   String themeMode = 'system';
 
+  /// 滑动方向是否对调：
+  ///   false（默认）= 右滑标记完成、左滑删除
+  ///   true          = 左滑标记完成、右滑删除
+  bool swipeSwap = false;
+
   Future<void> load() async {
     final v = await AppDatabase.instance.getSetting('long_press_menu_persist');
     longPressMenuPersist = v != '0';
@@ -22,7 +27,16 @@ class AppSettings extends ChangeNotifier {
         await AppDatabase.instance.getSetting('theme_mode');
     themeMode =
         (t != null && (t == 'light' || t == 'dark')) ? t : 'system';
+    final s = await AppDatabase.instance.getSetting('swipe_swap');
+    swipeSwap = s == '1';
     notifyListeners();
+  }
+
+  Future<void> setSwipeSwap(bool value) async {
+    if (swipeSwap == value) return;
+    swipeSwap = value;
+    notifyListeners();
+    await AppDatabase.instance.setSetting('swipe_swap', value ? '1' : '0');
   }
 
   Future<void> setThemeMode(String value) async {

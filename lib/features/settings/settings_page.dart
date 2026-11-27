@@ -62,6 +62,8 @@ class _SettingsPageState extends State<SettingsPage> {
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 165), child: _longPressSection()),
               SizedBox(height: 18),
+              FadeSlideIn(delay: Duration(milliseconds: 180), child: _swipeSection()),
+              SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 190), child: _themeSection()),
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 190), child: _logSection()),
@@ -271,6 +273,59 @@ class _SettingsPageState extends State<SettingsPage> {
                           AppSettings.instance.setLongPressMenuPersist(false);
                         }),
                       ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      );
+
+  /// 滑动操作：默认右滑标记完成、左滑删除；可整体对调（SQLite 持久化，即时生效）
+  Widget _swipeSection() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('滑动操作'),
+          ListenableBuilder(
+            listenable: AppSettings.instance,
+            builder: (context, _) {
+              final swap = AppSettings.instance.swipeSwap;
+              return GlassCard(
+                radius: 22,
+                padding: EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('滑动方向',
+                        style: TextStyle(fontSize: 15, color: context.fg(1))),
+                    SizedBox(height: 6),
+                    Text(
+                      swap
+                          ? '当前：左滑标记完成，右滑删除'
+                          : '当前：右滑标记完成，左滑删除',
+                      style: TextStyle(
+                          fontSize: 12.5, height: 1.5, color: context.fg(0.6)),
+                    ),
+                    SizedBox(height: 14),
+                    Row(
+                      children: [
+                        _choice(!swap, '右滑完成', () {
+                          AppSettings.instance.setSwipeSwap(false);
+                        }),
+                        SizedBox(width: 10),
+                        _choice(swap, '左滑完成', () {
+                          AppSettings.instance.setSwipeSwap(true);
+                        }),
+                      ],
+                    ),
+                    SizedBox(height: 10),
+                    Text(
+                      '对调只影响列表卡片的滑动操作；长按菜单里的删除不受影响。',
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.5,
+                          color: context.fg(0.45)),
                     ),
                   ],
                 ),

@@ -10,6 +10,7 @@ void main() {
     required VoidCallback onToggleDone,
     required VoidCallback onDelete,
     bool completed = false,
+    bool swapSides = false,
   }) {
     return MaterialApp(
       home: Scaffold(
@@ -18,6 +19,7 @@ void main() {
             width: 360,
             child: SwipeActions(
               completed: completed,
+              swapSides: swapSides,
               onTap: onTap,
               onToggleDone: onToggleDone,
               onDelete: onDelete,
@@ -101,6 +103,38 @@ void main() {
     expect(find.text('取消完成'), findsOneWidget);
     await gesture.up();
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('对调后：左滑 → 标记完成（不删除）', (tester) async {
+    var toggles = 0;
+    var deletes = 0;
+    await tester.pumpWidget(host(
+      onTap: () {},
+      onToggleDone: () => toggles++,
+      onDelete: () => deletes++,
+      swapSides: true,
+    ));
+    await tester.drag(find.byType(SwipeActions), const Offset(-160, 0));
+    await tester.pumpAndSettle();
+    expect(toggles, 1);
+    expect(deletes, 0);
+  });
+
+  testWidgets('对调后：右滑 → 退场动画结束后删除', (tester) async {
+    var toggles = 0;
+    var deletes = 0;
+    await tester.pumpWidget(host(
+      onTap: () {},
+      onToggleDone: () => toggles++,
+      onDelete: () => deletes++,
+      swapSides: true,
+    ));
+    await tester.drag(find.byType(SwipeActions), const Offset(160, 0));
+    await tester.pump();
+    expect(deletes, 0, reason: '退场动画期间不应立刻回调删除');
+    await tester.pumpAndSettle();
+    expect(deletes, 1);
+    expect(toggles, 0);
   });
 
   testWidgets('未展开时点击 → onTap', (tester) async {
