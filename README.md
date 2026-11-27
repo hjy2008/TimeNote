@@ -283,6 +283,11 @@ git push github master:main
 - **别提交**：`~/tasks-release.jks`、APK、`.env`；`.gitignore` 已排除 `build/`、`.dart_tool/`
   与 `android/key.properties`。
 
+> ⚠️ **历史说明（2026-11-28）**：本仓库历史已用 `git filter-repo` 清洗，移除了曾随早期提交公开的本地文档
+> `sop.md`（含本机路径/口令），全部 commit 哈希已重写。**旧的 clone / 本地副本需要重新 clone**，
+> 或执行 `git fetch --force github && git reset --hard github/main`。GitHub 仍可能缓存旧 commit（按 SHA 可短期访问），
+> 需要绝对清除可向 GitHub Support 提交请求。
+
 ### 7.6 安装包与发布（2.9.0 起）
 
 2.9.0 起安装包做了体积优化，并换用新的签名密钥：
