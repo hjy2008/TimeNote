@@ -37,7 +37,7 @@ Future<void> _submit(WidgetTester tester, String text) async {
   await tester.pump(const Duration(milliseconds: 100)); // 应用 loading 状态
 }
 
-/// 测试结束时清掉 SnackBar 的自动消失计时器，避免 pending timer 报错
+/// 收尾：把残留动画计时器走完，避免 pending timer 报错
 Future<void> _drain(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 5));
 }
@@ -87,6 +87,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 700)); // 打勾弹出动画
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+    // 结果反馈只在按钮上，底部不再出现提示条
+    expect(find.byType(SnackBar), findsNothing);
 
     // 1600ms 后恢复为空闲新建图标
     await tester.pump(const Duration(milliseconds: 1200));

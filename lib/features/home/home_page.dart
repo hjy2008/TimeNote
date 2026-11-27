@@ -450,20 +450,11 @@ class _HomePageState extends State<HomePage> {
     final ok = item != null;
     setState(() =>
         _manualState = ok ? _ManualState.success : _ManualState.failed);
-
-    final messenger = ScaffoldMessenger.of(context);
+    // 结果反馈只在按钮上表达（绿勾 / 红叹号 + 震动），不再弹底部提示条。
     if (ok) {
       HapticFeedback.mediumImpact();
-      messenger.showSnackBar(
-        SnackBar(content: Text('已添加日程：${item.title}')),
-      );
     } else {
       HapticFeedback.heavyImpact();
-      messenger.showSnackBar(SnackBar(
-        content: Text(pipeline == null
-            ? '分析管线尚未就绪，请稍后再试'
-            : '分析失败：未识别出日程，可检查 设置 → 大模型渠道'),
-      ));
     }
 
     // 结果图标停留一会儿，再恢复成新建图标
