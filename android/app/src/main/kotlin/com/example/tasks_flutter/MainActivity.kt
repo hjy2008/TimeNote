@@ -17,10 +17,11 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
 
         // 通知事件流：把 NotificationListenerService 收到的通知转发给 Dart
+        // （挂载时先补发离屏期间积压的通知，见 ScheduleNotificationListener.drain）
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, eventChannelName)
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                    ScheduleNotificationListener.eventSink = events
+                    ScheduleNotificationListener.attach(events, applicationContext)
                 }
 
                 override fun onCancel(arguments: Any?) {

@@ -1,25 +1,78 @@
 package com.example.tasks_flutter
 
 import android.app.Notification
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import io.flutter.plugin.common.EventChannel
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 系统级通知监听服务：被动接收所有通知，抽取标题/正文/来源 App 后推给 Flutter。
  *
  * 低功耗关键：NotificationListenerService 是事件驱动的，只有通知到达时才回调，
- * 不轮询、不常驻唤醒 CPU。判定与提取逻辑全部在 Dart 侧完成。
+ * 不轮询、不常驻唤醒 CPU。
+ *
+ * 可靠性关键：Flutter 侧的 EventChannel 只有在 MainActivity 运行时才挂上，
+ * 之前 UI 不在前台时收到通知会被直接丢掉（用户表现为「收不到通知消息」）。
+ * 现在所有通知都会先落到 SharedPreferences 队列（最多 200 条），
+ * Flutter 侧挂载时由 [drain] 一次性补发，之后实时推送。
  */
 class ScheduleNotificationListener : NotificationListenerService() {
 
     companion object {
+        private const val PREF = "tasks_notification_queue"
+        private const val KEY = "pending"
+        private const val MAX = 200
+
         @Volatile
         var eventSink: EventChannel.EventSink? = null
+
+        private val main = Handler(Looper.getMainLooper())
+
+        /// Flutter 侧挂上 / 摘掉 EventChannel；挂上时先补发积压通知
+        fun attach(sink: EventChannel.EventSink?, context: Context) {
+            eventSink = sink
+            if (sink != null) drain(context)
+        }
+
+        /// 把积压的通知逐条推给 Flutter，然后清空队列
+        fun drain(context: Context) {
+            val sink = eventSink ?: return
+            val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            val json = prefs.getString(KEY, "[]") ?: "[]"
+            if (json == "[]") return
+            val arr = JSONArray(json)
+            prefs.edit().remove(KEY).apply()
+            main.post {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    sink.success(
+                        hashMapOf<String, Any>(
+                            "id" to o.optString("id"),
+                            "packageName" to o.optString("packageName"),
+                            "appName" to o.optString("appName"),
+                            "title" to o.optString("title"),
+                            "text" to o.optString("text"),
+                            "timestamp" to o.optLong("timestamp"),
+                        )
+                    )
+                }
+            }
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        val extras = sbn.notification?.extras ?: return
+        val n = sbn.notification ?: return
+        // 自己 / 常驻前台通知 / 分组摘要：都不是日程来源
+        if (sbn.packageName == packageName) return
+        if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+
+        val extras = n.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
                 ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: ""
@@ -33,7 +86,23 @@ class ScheduleNotificationListener : NotificationListenerService() {
             "text" to text,
             "timestamp" to sbn.postTime,
         )
-        eventSink?.success(map)
+        // 先落盘，再尝试实时推送；Flutter 未挂载时由 drain() 补发
+        savePending(map)
+        if (eventSink != null) drain(this)
+    }
+
+    private fun savePending(map: HashMap<String, Any>) {
+        try {
+            val prefs = getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            val arr = JSONArray(prefs.getString(KEY, "[]") ?: "[]")
+            val o = JSONObject()
+            for ((k, v) in map) o.put(k, v)
+            arr.put(o)
+            while (arr.length() > MAX) arr.remove(0)
+            prefs.edit().putString(KEY, arr.toString()).apply()
+        } catch (_: Exception) {
+            // 队列失败不影响实时路径
+        }
     }
 
     private fun appLabel(pkg: String): String = try {
