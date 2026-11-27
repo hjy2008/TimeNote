@@ -2,6 +2,7 @@ package com.example.tasks_flutter
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -84,11 +85,10 @@ object ApkInstaller {
         val file = File(path)
         if (!file.isFile) return null
         val pm = activity.packageManager
-        val flags = PackageManager.GET_SIGNATURES
-        val info = pm.getPackageArchiveInfo(path, flags) ?: return null
-        val own = pm.getPackageInfo(activity.packageName, flags)
-        val apkSig = info.signatures?.firstOrNull()?.toByteArray()
-        val ownSig = own.signatures?.firstOrNull()?.toByteArray()
+        val info = packageInfo(pm, path, archive = true) ?: return null
+        val own = packageInfo(pm, activity.packageName, archive = false)
+        val apkSig = signerBytes(info)
+        val ownSig = signerBytes(own)
         val sameSignature = apkSig != null && ownSig != null && apkSig.contentEquals(ownSig)
         return mapOf(
             "packageName" to (info.packageName ?: ""),
@@ -97,6 +97,39 @@ object ApkInstaller {
             "certSha256" to (apkSig?.let { sha256ColonHex(it) } ?: ""),
             "sameSignature" to sameSignature
         )
+    }
+
+    /**
+     * 读取 PackageInfo：Android 9+ 用 GET_SIGNING_CERTIFICATES（兼容 v2/v3 签名），
+     * 更早系统退回 GET_SIGNATURES；API 33+ 用 PackageInfoFlags。
+     */
+    @Suppress("DEPRECATION")
+    private fun packageInfo(pm: PackageManager, target: String, archive: Boolean): PackageInfo? {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val f = PackageManager.PackageInfoFlags.of(flags.toLong())
+            if (archive) pm.getPackageArchiveInfo(target, f)
+            else pm.getPackageInfo(target, f)
+        } else {
+            if (archive) pm.getPackageArchiveInfo(target, flags)
+            else pm.getPackageInfo(target, flags)
+        }
+    }
+
+    /** 取首个签名证书字节：优先 signingInfo（API 28+），退回旧 signatures 字段 */
+    @Suppress("DEPRECATION")
+    private fun signerBytes(info: PackageInfo?): ByteArray? {
+        if (info == null) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners?.firstOrNull()?.let {
+                return it.toByteArray()
+            }
+        }
+        return info.signatures?.firstOrNull()?.toByteArray()
     }
 
     private fun install(activity: Activity, path: String): Boolean {
