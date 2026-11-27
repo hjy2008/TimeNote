@@ -20,7 +20,8 @@ class AppSettings extends ChangeNotifier {
     longPressMenuPersist = v != '0';
     final t =
         await AppDatabase.instance.getSetting('theme_mode');
-    themeMode = (t == 'light' || t == 'dark') ? t : 'system';
+    themeMode =
+        (t != null && (t == 'light' || t == 'dark')) ? t : 'system';
     notifyListeners();
   }
 
