@@ -1,0 +1,170 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../../data/local/app_database.dart';
+
+/// 消息保障状态与系统开关操作。
+///
+/// 「消息保障」四件套：
+/// 1. 通知使用权 —— 没有它收不到任何通知（可直接查状态）；
+/// 2. 后台白名单（忽略电池优化）—— 防止后台被系统冻结（可直接查状态 + 直接申请）；
+/// 3. 自启动 —— 重启手机后自动恢复通知监听（厂商设置页，只能用户确认）；
+/// 4. 关联启动 —— 允许系统/其他应用拉起时笺，降低被冻结概率（同上）。
+///
+/// 自启动 / 关联启动 Android 没有查询接口（各厂商只在安全中心里给开关），
+/// 所以本地记录「用户已确认」；后台白名单与通知使用权是实时查询的。
+class MessageGuardController extends ChangeNotifier {
+  MessageGuardController({
+    MethodChannel? channel,
+    Future<String?> Function(String key)? readSetting,
+    Future<void> Function(String key, String value)? writeSetting,
+  })  : _channel = channel ?? const MethodChannel(channelName),
+        _readSetting = readSetting ?? AppDatabase.instance.getSetting,
+        _writeSetting = writeSetting ?? AppDatabase.instance.setSetting;
+
+  static const String channelName = 'tasks_flutter/message_guard';
+
+  /// 自启动 / 关联启动的「用户已确认」持久化键
+  static const String autoStartKey = 'guard_autostart_ok';
+  static const String associateStartKey = 'guard_associate_ok';
+
+  /// 全局单例：设置页摘要与消息保障页共用同一份状态
+  static final MessageGuardController instance = MessageGuardController();
+
+  static const int totalCount = 4;
+
+  final MethodChannel _channel;
+  final Future<String?> Function(String key) _readSetting;
+  final Future<void> Function(String key, String value) _writeSetting;
+
+  bool notificationAccess = false;
+  bool batteryWhitelisted = false;
+  bool autoStartConfirmed = false;
+  bool associateStartConfirmed = false;
+
+  /// 小写厂商名（如 xiaomi / huawei），用于页面底部给对应设置路径提示
+  String manufacturer = '';
+
+  bool loading = true;
+
+  /// 原生通道是否可用（测试 / 非 Android 环境下为 false，页面不报错）
+  bool channelAvailable = true;
+
+  int get readyCount => <bool>[
+        notificationAccess,
+        batteryWhitelisted,
+        autoStartConfirmed,
+        associateStartConfirmed,
+      ].where((ready) => ready).length;
+
+  bool get allReady => readyCount == totalCount;
+
+  /// 重新查询原生状态 + 读取本地确认记录
+  Future<void> load() async {
+    loading = true;
+    notifyListeners();
+    await _loadNativeState();
+    await _loadConfirmed();
+    loading = false;
+    notifyListeners();
+  }
+
+  Future<void> _loadNativeState() async {
+    try {
+      final state = await _channel.invokeMapMethod<String, Object?>('getState');
+      if (state == null) {
+        channelAvailable = false;
+        return;
+      }
+      channelAvailable = true;
+      notificationAccess = state['notificationAccess'] == true;
+      batteryWhitelisted = state['batteryWhitelisted'] == true;
+      manufacturer =
+          (state['manufacturer'] as String? ?? '').trim().toLowerCase();
+    } on MissingPluginException {
+      channelAvailable = false;
+    } catch (_) {
+      // 查询失败保留旧值，下次刷新重试
+    }
+  }
+
+  Future<void> _loadConfirmed() async {
+    try {
+      autoStartConfirmed = (await _readSetting(autoStartKey)) == '1';
+      associateStartConfirmed = (await _readSetting(associateStartKey)) == '1';
+    } catch (_) {
+      // 本地设置读取失败时保留旧值
+    }
+  }
+
+  // ── 跳系统设置页 ──
+
+  Future<bool> openNotificationAccess() =>
+      _open('openNotificationAccessSettings');
+
+  Future<bool> requestBatteryWhitelist() =>
+      _open('requestBatteryWhitelist');
+
+  Future<bool> openAutoStart() => _open('openAutoStartSettings');
+
+  Future<bool> openAssociateStart() => _open('openAssociateStartSettings');
+
+  Future<bool> openAppDetails() => _open('openAppDetailsSettings');
+
+  Future<bool> _open(String method) async {
+    try {
+      return await _channel.invokeMethod<bool>(method) ?? true;
+    } on MissingPluginException {
+      channelAvailable = false;
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ── 用户自报确认（自启动 / 关联启动）──
+
+  Future<void> setAutoStartConfirmed(bool value) async {
+    if (autoStartConfirmed == value) return;
+    autoStartConfirmed = value;
+    notifyListeners();
+    await _writeConfirmed(autoStartKey, value);
+  }
+
+  Future<void> setAssociateStartConfirmed(bool value) async {
+    if (associateStartConfirmed == value) return;
+    associateStartConfirmed = value;
+    notifyListeners();
+    await _writeConfirmed(associateStartKey, value);
+  }
+
+  Future<void> _writeConfirmed(String key, bool value) async {
+    try {
+      await _writeSetting(key, value ? '1' : '0');
+    } catch (_) {
+      // 持久化失败只影响下次启动的默认值，不阻塞交互
+    }
+  }
+
+  /// 厂商自启动页面的路径提示（页面底部展示）
+  String get vendorHint {
+    final m = manufacturer;
+    if (m.contains('xiaomi') || m.contains('redmi') || m.contains('poco')) {
+      return '小米 / Redmi：安全中心 → 应用管理 → 权限 → 自启动（关联启动同页）。';
+    }
+    if (m.contains('huawei') || m.contains('honor')) {
+      return '华为 / 荣耀：设置 → 应用和服务 → 应用启动管理，把时笺改成手动管理并全部允许。';
+    }
+    if (m.contains('oppo') || m.contains('realme') || m.contains('oneplus')) {
+      return 'OPPO / realme / 一加：设置 → 应用 → 时笺 → 自启动 / 关联启动。';
+    }
+    if (m.contains('vivo') || m.contains('iqoo')) {
+      return 'vivo / iQOO：设置 → 应用与权限 → 权限管理 → 自启动 / 关联启动。';
+    }
+    if (m.contains('meizu')) return '魅族：手机管家 → 权限管理 → 自启动。';
+    if (m.contains('samsung')) {
+      return '三星：设置 → 应用程序 → 时笺 → 电池 → 不受限制；自启动见「设备维护」。';
+    }
+    return '设置 → 应用 → 时笺 → 权限 / 电池，找到「自启动」「关联启动」「不受限制」开关。';
+  }
+}

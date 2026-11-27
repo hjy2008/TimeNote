@@ -7,11 +7,13 @@ import '../../core/theme/liquid_glass.dart';
 import '../../data/repositories/channel_repository.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/models/llm_channel.dart';
+import '../../services/background/message_guard.dart';
 import '../../services/background/notification_bridge.dart';
 import '../../services/background/notification_pipeline.dart';
 import '../../services/logging/activity_log.dart';
 import 'llm_channels_page.dart';
 import 'log_page.dart';
+import 'message_guard_page.dart';
 import '../../core/theme/app_theme.dart';
 
 /// 设置页：阈值、通知权限、大模型渠道、日志、关于
@@ -41,6 +43,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _bridge.isNotificationAccessEnabled().then((v) {
       if (mounted) setState(() => _access = v);
     });
+    // 消息保障摘要：进设置页时顺手刷新（后台白名单可能刚从系统里改过）
+    MessageGuardController.instance.load();
   }
 
   @override
@@ -57,6 +61,8 @@ class _SettingsPageState extends State<SettingsPage> {
               FadeSlideIn(delay: Duration(milliseconds: 40), child: _thresholdSection()),
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 90), child: _permissionSection()),
+              SizedBox(height: 18),
+              FadeSlideIn(delay: Duration(milliseconds: 120), child: _messageGuardSection()),
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 140), child: _channelSection()),
               SizedBox(height: 18),
@@ -162,6 +168,71 @@ class _SettingsPageState extends State<SettingsPage> {
                 }),
               ],
             ),
+          ),
+        ],
+      );
+
+  /// 消息保障：自启动 / 关联启动 / 后台白名单（保证后台通知不漏）
+  Widget _messageGuardSection() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('消息保障'),
+          ListenableBuilder(
+            listenable: MessageGuardController.instance,
+            builder: (context, _) {
+              final guard = MessageGuardController.instance;
+              final ready = guard.readyCount;
+              final color = guard.allReady ? Color(0xFF00C2A8) : Color(0xFFFF9F0A);
+              return GlassCard(
+                radius: 22,
+                padding: EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.shield_outlined,
+                            size: 18, color: context.fg(0.70)),
+                        SizedBox(width: 8),
+                        Text('后台保活',
+                            style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: context.fg(1))),
+                        Spacer(),
+                        Container(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: color.withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text('$ready/${MessageGuardController.totalCount} 已就绪',
+                              style: TextStyle(fontSize: 10.5, color: color)),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 8),
+                    Text(
+                      guard.allReady
+                          ? '自启动、关联启动、后台白名单都已开启，重启或清理后台后也不容易漏消息。'
+                          : '自启动 / 关联启动 / 后台白名单还没开全；手机清理后台后，时笺可能收不到通知。',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.5,
+                          color: context.fg(0.6)),
+                    ),
+                    SizedBox(height: 14),
+                    _actionButton('消息保障中心', () async {
+                      await Navigator.of(context).push(GlassPageRoute(
+                        page: MessageGuardPage(),
+                      ));
+                      await MessageGuardController.instance.load();
+                    }),
+                  ],
+                ),
+              );
+            },
           ),
         ],
       );
@@ -536,11 +607,11 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _kv('应用名称', '时笺'),
+                _kv('应用名称', AppConstants.appName),
                 _kv('本地分类模型', 'structbert-tiny (ONNX)'),
                 _kv('模型体积', '33.5 MB'),
                 _kv('单条推理延迟', '约 6 ms (CPU)'),
-                _kv('版本', '2.1.0'),
+                _kv('版本', AppConstants.appVersion),
               ],
             ),
           ),

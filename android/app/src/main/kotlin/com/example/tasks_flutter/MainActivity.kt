@@ -100,6 +100,9 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // 消息保障：自启动 / 关联启动 / 后台白名单（独立 MethodChannel）
+        MessageGuard.register(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onRequestPermissionsResult(
