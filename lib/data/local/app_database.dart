@@ -18,7 +18,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'tasks_flutter.db');
     _db = await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE schedules (
@@ -49,6 +49,14 @@ class AppDatabase {
             selected_model TEXT
           )
         ''');
+        await db.execute(
+            'CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)');
+      },
+      onUpgrade: (db, oldV, newV) async {
+        if (oldV < 2) {
+          await db.execute(
+              'CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)');
+        }
       },
     );
     return _db!;
@@ -89,5 +97,19 @@ class AppDatabase {
   Future<void> deleteChannel(String id) async {
     final d = await db;
     await d.delete('llm_channels', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // ── 设置 ──
+  Future<void> setSetting(String key, String value) async {
+    final d = await db;
+    await d.insert('settings', {'key': key, 'value': value},
+        conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<String?> getSetting(String key) async {
+    final d = await db;
+    final rows =
+        await d.query('settings', where: 'key = ?', whereArgs: [key], limit: 1);
+    return rows.isEmpty ? null : rows.first['value'] as String?;
   }
 }

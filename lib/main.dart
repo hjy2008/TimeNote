@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app.dart';
+import 'core/app_settings.dart';
 import 'core/bootstrap.dart';
 import 'core/theme/glass_shader.dart';
 import 'data/repositories/channel_repository.dart';
@@ -19,6 +20,7 @@ Future<void> main() async {
   final channelRepo = ChannelRepository();
   await scheduleRepo.load();
   await channelRepo.load();
+  await AppSettings.instance.load();
 
   // 后台管线：加载模型 + 订阅原生通知；失败不阻塞 UI
   final bootstrap = AppBootstrap(
