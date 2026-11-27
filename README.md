@@ -3,8 +3,12 @@
 > 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 卡片式界面呈现。
 > 全流程低功耗：最耗电的大模型只在「确实是日程」时被调用，本地判定单条仅约 6ms。
 
-> **当前版本：2.8.0**（`2.8.0+12`）。
+> **当前版本：2.9.0**（`2.9.0+13`）。
 > **版本规则**：每新增一个功能，次版本号（第二位）+1（如 2.1.0 → 2.2.0）；每修复一个 bug，修订号（第三位）+1（如 2.1.0 → 2.1.1）；同时有功能与修复时按功能走次版本号；`+` 后的构建号每次发版 +1。
+
+<p align="center">
+  <img src="assets/branding/app_icon.svg" width="112" alt="时笺 App 图标">
+</p>
 
 <p align="center">
   <b>Flutter · 端侧 ONNX 推理 · 多协议自定义大模型渠道 · 卡片式 UI</b>
@@ -216,6 +220,8 @@ flutter pub get
 - `android/app/src/main/kotlin/com/example/tasks_flutter/PriorityActionReceiver.kt`
 - `android/app/src/main/kotlin/com/example/tasks_flutter/PendingPriorityStore.kt`
 - `android/app/src/main/AndroidManifest.xml`（合并 `<service ...NotificationListenerService>` 与相关权限声明）
+- `android/app/src/main/res/`：`mipmap-*` 各密度图标、`mipmap-anydpi-v26/ic_launcher.xml`（自适应图标）、
+  `drawable/ic_launcher_background.xml`（渐变底）——由 `tools/generate_icons.py` 从 `assets/branding/app_icon.svg` 重新生成
 
 ### 7.2 运行
 
@@ -250,7 +256,7 @@ flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动�
 
 > Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
 > 需给 `$FLUTTER/bin/cache/artifacts/engine/linux-arm64/` 补一个空实现的 `libvk_swiftshader.so`，
-> 并以 `LD_LIBRARY_PATH=<该目录> flutter test` 运行。具体步骤见 `sop.md` §7。
+> 并以 `LD_LIBRARY_PATH=<该目录> flutter test` 运行。具体步骤见本地 `sop.md` §7（SOP 不随仓库发布）。
 
 ### 7.5 GitHub 远程仓库与推送
 
@@ -277,6 +283,18 @@ git push github master:main
 - **别提交**：`~/tasks-release.jks`、APK、`.env`；`.gitignore` 已排除 `build/`、`.dart_tool/`
   与 `android/key.properties`。
 
+### 7.6 安装包与发布（2.9.0 起）
+
+2.9.0 起安装包做了体积优化，并换用新的签名密钥：
+
+| 项 | 值 |
+|---|---|
+| 架构 | 仅 `arm64-v8a`（构建带 `--target-platform android-arm64`，并过滤 onnxruntime 插件自带的其他 ABI） |
+| 体积 | 106.9 MB → **63.4 MB**（arm64 单架构 + `--obfuscate --split-debug-info`；其中约 34 MB 是端侧 ONNX 模型，已接近下限） |
+| 签名 | `hanjingyun.jks`，证书 SHA-256 `3452C09D…D767A20E`（2.8.0 及更早用的是旧密钥） |
+| 升级 | **签名变了，2.8.0 及更早版本不能覆盖安装**：先卸载旧版再装 2.9.0（会清空本地日程数据） |
+| 发布 | 每次发版打 tag 并上传 GitHub Release：<https://github.com/hjy2008/TimeNote/releases> |
+
 ---
 
 ## 8. 已知限制 / 后续
@@ -291,6 +309,11 @@ git push github master:main
 
 ## 8.5 更新日志（近期 git 变更）
 
+- **新图标 + 安装包瘦身 + 换签名密钥（2.9.0）**：
+  - 图标：SVG 设计（`assets/branding/app_icon.svg`：蓝紫渐变底 + 白色便签 + 蓝色表盘 + 通知红点），`tools/generate_icons.py` 生成 5 档 mipmap PNG 及自适应图标（`mipmap-anydpi-v26` + 渐变 `drawable/ic_launcher_background.xml`）；README 顶部直接展示。
+  - 瘦身：只发 `arm64-v8a` 单架构（去掉 armeabi-v7a / x86_64 约 43MB），开启 `--obfuscate --split-debug-info`；onnxruntime 插件自带的 v7a/x86_64 `.so` 用 `defaultConfig.ndk.abiFilters` 过滤（73.4MB → 63.4MB，合计 106.9MB → 63.4MB）。
+  - 签名：改用 `hanjingyun.jks`（SHA-256 `3452C09D…D767A20E`）；与旧包签名不同，**覆盖安装会失败，需先卸载旧版**。
+  - 文档：`sop.md` 改为本地文档（加入 `.gitignore`，不再随仓库发布）；README 同步版本、图标、发布与安装说明。
 - **文档：GitHub 远程仓库（2.8.0 文档）**：仓库 <https://github.com/hjy2008/TimeNote> 上线，本地 `master` 推送到远端 `main`，全部 69 个历史 commit 已推送。README §7.5 与 `sop.md` §6.9 补充 SSH 认证、首次 / 日常推送、Termux 与本地镜像对齐、34MB 模型文件推送注意事项；补回 MIT `LICENSE`（GitHub 建库时选的许可，推送时被覆盖）。
 - **首页通知状态条 + 点按刷新（2.8.0）**：日程主页标题下方新增通知服务状态小条（`home/widgets/notification_status_chip.dart`，由 `HomePage` 头部接入）——三态显示「通知使用权未开启」（红）/「通知监听未连接」（黄，权限开着但系统没绑上，App 更新后常见）/「通知监听已连接」（绿），数据来自 `MessageGuardController.getState` 实时查询。**点按小条 = 重新查询**；已授权但未连接时自动 `rebindListener`（原生 `requestRebind`），等待 `healDelay`（默认 1200ms、测试注入 0）后再 `load()` 一次刷新结果；失败保留「未连接」可再点重试。刷新中显示「正在刷新通知状态…」+ 刷新图标单次旋转（有限动画），用 `_refreshFuture` 串行化请求，连点 / 切前台不会并发查询；首帧查询未完成显示「正在检查通知状态…」避免误报未授权；App 恢复前台也自动重查。`HomePage` 新增可选参数 `guardController` / `guardHealDelay`（默认全局单例与 1.2s）。新增 `test/home_notification_status_test.dart`（10 例，共 56 → 66 例）：三态显示、点按重查、自动重连 + 等待后重查、重连失败保持 / 重试成功、刷新中防重入、首帧不误报、resumed 刷新、首页集成。
 - **通知监听守护：运行期持续巡检 + 自动重连直到成功（2.7.0）**：新增原生 `ListenerWatchdog.kt`，App 运行期间（`MainActivity.onCreate` / 通知监听服务 `onCreate` 启动）每 15s 巡检一次「通知使用权是否开着、监听服务是否真的连上」；一旦发现已授权但未连接，立即 `requestRebind` 并按 3s→6s→12s→24s→30s 退避持续重试，**直到连上为止**，连上后恢复常规巡检；权限没开时不重连（等用户开启，页面仍可引导）。巡检只读一次系统设置 + 进程内静态标记，不轮询通知内容，开销可忽略。效果：打开 App 后不用再管通知权限，监听断了会自动恢复。
