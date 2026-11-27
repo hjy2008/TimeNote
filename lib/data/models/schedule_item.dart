@@ -79,8 +79,21 @@ class ScheduleItem {
         createdAt: DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int),
       );
 
-  /// 从 LLM 返回的 JSON 构造（时间字符串转 DateTime）
-  factory ScheduleItem.fromLlmJson(
+  ScheduleItem copyWith({String? id}) => ScheduleItem(
+        id: id ?? this.id,
+        title: title,
+        startTime: startTime,
+        endTime: endTime,
+        location: location,
+        description: description,
+        sourceApp: sourceApp,
+        rawText: rawText,
+        confidence: confidence,
+        priority: priority,
+        createdAt: createdAt,
+      );
+
+  /// 从 LLM 返回的 JSON 构造（时间字符串转 DateTime）  factory ScheduleItem.fromLlmJson(
     Map<String, dynamic> j, {
     required String id,
     required String sourceApp,

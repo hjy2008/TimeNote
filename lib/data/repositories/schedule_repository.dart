@@ -18,7 +18,22 @@ class ScheduleRepository extends ChangeNotifier {
   }
 
   Future<void> add(ScheduleItem item) async {
-    await _db.insertSchedule(item);
+    // Android 通知 key 对同一 App 可能复用：同 id 且内容完全相同 → 视为重复推送
+    final sameContent = _items.any((e) =>
+        e.id == item.id &&
+        e.title == item.title &&
+        e.startTime == item.startTime &&
+        e.rawText == item.rawText);
+    if (sameContent) {
+      await load();
+      return;
+    }
+    // 同 id 但内容不同 → 生成新 id，避免覆盖已有日程
+    final clash = _items.any((e) => e.id == item.id);
+    final fixed = clash
+        ? item.copyWith(id: '${item.id}-${DateTime.now().microsecondsSinceEpoch}')
+        : item;
+    await _db.insertSchedule(fixed);
     await load();
   }
 
