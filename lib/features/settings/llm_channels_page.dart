@@ -82,114 +82,10 @@ class LlmChannelsPage extends StatelessWidget {
     ));
   }
 
-  Widget _channelTile(BuildContext context, LlmChannel c) {
-    final active = repository.active?.id == c.id;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: LiquidGlass(
-        radius: 22,
-        padding: const EdgeInsets.all(18),
-        onTap: () => _openEdit(context, c),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text(c.name.isEmpty ? '未命名渠道' : c.name,
-                    style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white)),
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(c.protocol.label,
-                      style: const TextStyle(
-                          fontSize: 10.5, color: Colors.white70)),
-                ),
-                const Spacer(),
-                if (active)
-                  const Icon(Icons.check_circle_rounded,
-                      size: 18, color: Color(0xFF00C2A8)),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(c.baseUrl,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: 12.5, color: Colors.white.withOpacity(0.6))),
-            const SizedBox(height: 4),
-            Text('模型：${c.selectedModel ?? (c.models.isNotEmpty ? c.models.first : "未选择")}',
-                style: TextStyle(
-                    fontSize: 12.5, color: Colors.white.withOpacity(0.6))),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                if (!active)
-                  _pill('设为当前', () => repository.setActive(c.id)),
-                const Spacer(),
-                _pill('测试', () => _testChannel(context, c)),
-                const SizedBox(width: 8),
-                _pill('删除', () async {
-                  await repository.remove(c.id);
-                }, danger: true),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 对单个渠道发送「你好」测试，结果用 SnackBar 展示（不影响其它渠道）
-  Future<void> _testChannel(BuildContext context, LlmChannel channel) async {
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('正在测试「你好」…'),
-        duration: Duration(seconds: 1),
-      ),
-    );
-    try {
-      final reply = await LlmClient(channel).complete(
-        system: '请简短回复。',
-        user: '你好',
-      );
-      if (!context.mounted) return;
-      final short = reply.length > 80 ? '${reply.substring(0, 80)}…' : reply;
-      messenger.showSnackBar(SnackBar(content: Text('测试成功：$short')));
-    } catch (e) {
-      if (!context.mounted) return;
-      messenger.showSnackBar(SnackBar(content: Text('测试失败：$e')));
-    }
-  }
-
-  Widget _pill(String label, VoidCallback onTap, {bool danger = false}) =>
-      GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: danger
-                ? const Color(0xFFFF6B6B).withOpacity(0.18)
-                : Colors.white.withOpacity(0.10),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-                color: danger
-                    ? const Color(0xFFFF6B6B).withOpacity(0.5)
-                    : Colors.white.withOpacity(0.15)),
-          ),
-          child: Text(label,
-              style: TextStyle(
-                  fontSize: 12.5,
-                  color: danger ? const Color(0xFFFF9B9B) : Colors.white)),
-        ),
+  Widget _channelTile(BuildContext context, LlmChannel c) => _ChannelTile(
+        repository: repository,
+        channel: c,
+        onEdit: () => _openEdit(context, c),
       );
 
   Widget _empty(BuildContext context) => Center(
@@ -233,4 +129,188 @@ class LlmChannelsPage extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// 单个渠道卡片：测试按钮自带加载 / 成功 / 失败状态
+enum _TestState { idle, loading, success, failure }
+
+class _ChannelTile extends StatefulWidget {
+  final ChannelRepository repository;
+  final LlmChannel channel;
+  final VoidCallback onEdit;
+
+  const _ChannelTile({
+    required this.repository,
+    required this.channel,
+    required this.onEdit,
+  });
+
+  @override
+  State<_ChannelTile> createState() => _ChannelTileState();
+}
+
+class _ChannelTileState extends State<_ChannelTile> {
+  _TestState _test = _TestState.idle;
+
+  /// 对单个渠道发送「你好」测试；按钮内联展示进度与结果
+  Future<void> _runTest() async {
+    if (_test == _TestState.loading) return;
+    setState(() => _test = _TestState.loading);
+    try {
+      await LlmClient(widget.channel).complete(
+        system: '请简短回复。',
+        user: '你好',
+      );
+      if (!mounted) return;
+      setState(() => _test = _TestState.success);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _test = _TestState.failure);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1600));
+    if (mounted && _test != _TestState.loading) {
+      setState(() => _test = _TestState.idle);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.channel;
+    final active = widget.repository.active?.id == c.id;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: LiquidGlass(
+        radius: 22,
+        padding: const EdgeInsets.all(18),
+        onTap: widget.onEdit,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(c.name.isEmpty ? '未命名渠道' : c.name,
+                    style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white)),
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(c.protocol.label,
+                      style: const TextStyle(
+                          fontSize: 10.5, color: Colors.white70)),
+                ),
+                const Spacer(),
+                if (active)
+                  const Icon(Icons.check_circle_rounded,
+                      size: 18, color: Color(0xFF00C2A8)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(c.baseUrl,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 12.5, color: Colors.white.withOpacity(0.6))),
+            const SizedBox(height: 4),
+            Text('模型：${c.selectedModel ?? (c.models.isNotEmpty ? c.models.first : "未选择")}',
+                style: TextStyle(
+                    fontSize: 12.5, color: Colors.white.withOpacity(0.6))),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                if (!active)
+                  _pill('设为当前', () => widget.repository.setActive(c.id)),
+                const Spacer(),
+                _testButton(),
+                const SizedBox(width: 8),
+                _pill('删除', () async {
+                  await widget.repository.remove(c.id);
+                }, danger: true),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pill(String label, VoidCallback onTap, {bool danger = false}) =>
+      GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: danger
+                ? const Color(0xFFFF6B6B).withOpacity(0.18)
+                : Colors.white.withOpacity(0.10),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+                color: danger
+                    ? const Color(0xFFFF6B6B).withOpacity(0.5)
+                    : Colors.white.withOpacity(0.15)),
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  fontSize: 12.5,
+                  color: danger ? const Color(0xFFFF9B9B) : Colors.white)),
+        ),
+      );
+
+  Widget _testButton() {
+    return GestureDetector(
+      onTap: _runTest,
+      child: Container(
+        width: 72,
+        height: 34,
+        decoration: BoxDecoration(
+          color: _test == _TestState.success
+              ? const Color(0xFF00C2A8).withOpacity(0.16)
+              : _test == _TestState.failure
+                  ? const Color(0xFFFF6B6B).withOpacity(0.16)
+                  : Colors.white.withOpacity(0.10),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+              color: _test == _TestState.success
+                  ? const Color(0xFF00C2A8).withOpacity(0.5)
+                  : _test == _TestState.failure
+                      ? const Color(0xFFFF6B6B).withOpacity(0.5)
+                      : Colors.white.withOpacity(0.15)),
+        ),
+        child: Center(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            transitionBuilder: (child, anim) => ScaleTransition(
+              scale: anim,
+              child: FadeTransition(opacity: anim, child: child),
+            ),
+            child: switch (_test) {
+              _TestState.idle => const Text('测试',
+                  key: ValueKey('idle'),
+                  style: TextStyle(fontSize: 12.5, color: Colors.white)),
+              _TestState.loading => const SizedBox(
+                  key: ValueKey('loading'),
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white70)),
+              _TestState.success => const Icon(Icons.check_circle_rounded,
+                  key: ValueKey('success'),
+                  size: 18,
+                  color: Color(0xFF00C2A8)),
+              _TestState.failure => const Icon(Icons.cancel_rounded,
+                  key: ValueKey('failure'),
+                  size: 18,
+                  color: Color(0xFFFF6B6B)),
+            },
+          ),
+        ),
+      ),
+    );
+  }
 }
