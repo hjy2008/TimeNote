@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/animations.dart';
 import '../../core/theme/liquid_glass.dart';
+import '../../data/models/schedule_item.dart';
 import '../../data/repositories/channel_repository.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../services/background/notification_pipeline.dart';
