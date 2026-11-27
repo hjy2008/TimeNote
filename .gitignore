@@ -19,5 +19,11 @@ android/.gradle/
 android/local.properties
 android/key.properties
 
+# 本地文档 / 签名材料（不入库）
+sop.md
+*.jks
+*.keystore
+.env
+
 # 系统
 .DS_Store
