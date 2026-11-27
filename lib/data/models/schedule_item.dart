@@ -32,7 +32,7 @@ class ScheduleItem {
     required this.sourceApp,
     required this.rawText,
     required this.confidence,
-    this.priority = SchedulePriority.medium,
+    this.priority = SchedulePriority.low,
     required this.createdAt,
     this.completed = false,
   });
@@ -80,12 +80,13 @@ class ScheduleItem {
         sourceApp: m['source_app'] as String? ?? '未知',
         rawText: m['raw_text'] as String? ?? '',
         confidence: (m['confidence'] as num?)?.toDouble() ?? 0.0,
-        priority: SchedulePriority.values[(m['priority'] as int?) ?? 1],
+        priority: _priorityFromMap(m['priority']),
         completed: (m['completed'] as int?) == 1,
         createdAt: DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int),
       );
 
-  ScheduleItem copyWith({String? id, bool? completed}) => ScheduleItem(
+  ScheduleItem copyWith({String? id, bool? completed, SchedulePriority? priority}) =>
+      ScheduleItem(
         id: id ?? this.id,
         title: title,
         startTime: startTime,
@@ -95,10 +96,19 @@ class ScheduleItem {
         sourceApp: sourceApp,
         rawText: rawText,
         confidence: confidence,
-        priority: priority,
+        priority: priority ?? this.priority,
         completed: completed ?? this.completed,
         createdAt: createdAt,
       );
+
+  /// 旧库/异常数据兜底：非法值回落为「一般（蓝）」
+  static SchedulePriority _priorityFromMap(Object? v) {
+    final i = (v as num?)?.toInt();
+    if (i == null || i < 0 || i >= SchedulePriority.values.length) {
+      return SchedulePriority.low;
+    }
+    return SchedulePriority.values[i];
+  }
 
   /// 从 LLM 返回的 JSON 构造（时间字符串转 DateTime）
   factory ScheduleItem.fromLlmJson(
@@ -117,7 +127,6 @@ class ScheduleItem {
       }
     }
 
-    final p = (j['priority']?.toString() ?? 'medium').toLowerCase();
     final rawTitle = j['title']?.toString().trim() ?? '';
     final fallbackTitle = rawText.length <= 20
         ? rawText
@@ -132,9 +141,9 @@ class ScheduleItem {
       sourceApp: sourceApp,
       rawText: rawText,
       confidence: confidence,
-      priority: p == 'high'
-          ? SchedulePriority.high
-          : (p == 'low' ? SchedulePriority.low : SchedulePriority.medium),
+      // 识别出的日程统一默认「一般（蓝）」，用户可在卡片长按菜单 /
+      // 详情页再手动调高优先级。
+      priority: SchedulePriority.low,
       createdAt: DateTime.now(),
     );
   }

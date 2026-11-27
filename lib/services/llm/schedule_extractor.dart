@@ -27,10 +27,10 @@ class ScheduleExtractor {
   "start_time": "ISO8601 或 null",
   "end_time": "ISO8601 或 null",
   "location": "地点或 null",
-  "description": "关键补充信息或 null",
-  "priority": "high|medium|low"
+  "description": "关键补充信息或 null"
 }
-规则：相对时间（如“周五”“本周日”“明天”）基于当前时间换算为具体日期；时间缺失则 start_time 置 null。''';
+规则：相对时间（如“周五”“本周日”“明天”）基于当前时间换算为具体日期；时间缺失则 start_time 置 null。
+优先级不需要模型判断：识别出的日程一律默认「一般（蓝）」，由用户在 App 内手动调整。''';
 
   /// 返回 null 表示并非日程或调用失败
   Future<ScheduleItem?> extract(RawNotification notif) async {

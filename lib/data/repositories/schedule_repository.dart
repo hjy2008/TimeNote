@@ -47,4 +47,10 @@ class ScheduleRepository extends ChangeNotifier {
     await _db.updateScheduleCompleted(id, completed);
     await load();
   }
+
+  /// 调整优先级（紧急 / 中等 / 一般）
+  Future<void> setPriority(String id, SchedulePriority priority) async {
+    await _db.updateSchedulePriority(priority, id);
+    await load();
+  }
 }

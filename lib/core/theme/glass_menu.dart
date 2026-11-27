@@ -35,6 +35,12 @@ class GlassMenu {
   static const double pad = 6;
   static const double itemHeight = 44;
 
+  /// 菜单项之间的分隔线高度（算进总高度，否则 6 项菜单会溢出 5px）
+  static const double dividerHeight = 1;
+
+  static double heightFor(int count) =>
+      pad * 2 + count * itemHeight + (count > 1 ? (count - 1) * dividerHeight : 0);
+
   static OverlayEntry? _entry;
   static _GlassMenuState? _state;
 
@@ -49,7 +55,7 @@ class GlassMenu {
 
     final overlay = Overlay.of(context, rootOverlay: true);
     final media = MediaQuery.of(context);
-    final totalH = pad * 2 + items.length * itemHeight;
+    final totalH = heightFor(items.length);
 
     var x = anchor.center.dx - width / 2;
     x = math.max(10.0, math.min(x, media.size.width - width - 10));
@@ -139,7 +145,10 @@ class _GlassMenuState extends State<_GlassMenu>
     final dx = globalPos.dx - widget.rect.left;
     final dy = globalPos.dy - widget.rect.top;
     if (dx < 0 || dx > GlassMenu.width) return -1;
-    final i = ((dy - GlassMenu.pad) / GlassMenu.itemHeight).floor();
+    final rel = dy - GlassMenu.pad;
+    if (rel < 0) return -1;
+    const stride = GlassMenu.itemHeight + GlassMenu.dividerHeight;
+    final i = (rel / stride).floor();
     if (i < 0 || i >= widget.items.length) return -1;
     return i;
   }
@@ -230,7 +239,7 @@ class _GlassMenuState extends State<_GlassMenu>
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: 12),
                   child: Divider(
-                      height: 1,
+                      height: GlassMenu.dividerHeight,
                       thickness: 0.7,
                       color: dark
                           ? Colors.white.withOpacity(0.10)

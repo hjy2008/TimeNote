@@ -7,12 +7,14 @@ import 'package:intl/intl.dart';
 import '../../core/app_settings.dart';
 import '../../core/theme/animations.dart';
 import '../../core/theme/liquid_glass.dart';
+import '../../core/theme/priority_style.dart';
 import '../../data/models/schedule_item.dart';
 import '../../data/repositories/channel_repository.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../services/background/notification_pipeline.dart';
 import '../detail/detail_page.dart';
 import '../settings/settings_page.dart';
+import 'schedule_order.dart';
 import 'widgets/schedule_card.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -48,6 +50,9 @@ class _HomePageState extends State<HomePage> {
   /// 完成状态过滤：all / undone / done
   String _filter = 'all';
 
+  /// 优先级过滤：null = 全部，否则只看该优先级
+  SchedulePriority? _priorityFilter;
+
   ScheduleRepository get repository => widget.repository;
   ChannelRepository get channelRepository => widget.channelRepository;
   NotificationPipeline? get pipeline => widget.pipeline;
@@ -64,11 +69,15 @@ class _HomePageState extends State<HomePage> {
             listenable: Listenable.merge([repository, AppSettings.instance]),
             builder: (context, _) {
               final all = repository.items;
-              final items = switch (_filter) {
-                'done' => all.where((e) => e.completed).toList(),
-                'undone' => all.where((e) => !e.completed).toList(),
-                _ => all,
-              };
+              final items = filterSchedules(
+                all,
+                completed: switch (_filter) {
+                  'done' => true,
+                  'undone' => false,
+                  _ => null,
+                },
+                priority: _priorityFilter,
+              );
               return CustomScrollView(
                 physics: BouncingScrollPhysics(),
                 slivers: [
@@ -95,9 +104,7 @@ class _HomePageState extends State<HomePage> {
                               padding: EdgeInsets.only(top: 40),
                               child: Center(
                                 child: Text(
-                                  _filter == 'done'
-                                      ? '还没有已完成的日程'
-                                      : '没有未完成的日程',
+                                  _emptyLabel(),
                                   style: TextStyle(
                                       fontSize: 13, color: context.fg(0.5)),
                                 ),
@@ -120,80 +127,132 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// 过滤条：全部 / 未完成 / 已完成
+  /// 过滤条：第一行按完成状态，第二行按优先级
   Widget _buildFilterBar(BuildContext context, List<ScheduleItem> all) {
     final done = all.where((e) => e.completed).length;
     final undone = all.length - done;
-    Widget pill(String key, String label, int count) {
-      final selected = _filter == key;
+
+    Widget pill({
+      required String label,
+      required bool selected,
+      required VoidCallback onTap,
+      Color? anchor,
+      Color? dot,
+    }) {
+      final accent = anchor ?? const Color(0xFF0A84FF);
       return GestureDetector(
-        onTap: () => setState(() => _filter = key),
+        onTap: onTap,
         child: AnimatedContainer(
           duration: Duration(milliseconds: 180),
           padding: EdgeInsets.symmetric(horizontal: 14, vertical: 7),
           decoration: BoxDecoration(
-            color: selected
-                ? Color(0xFF0A84FF).withOpacity(0.16)
-                : context.fg(0.06),
+            color: selected ? accent.withOpacity(0.16) : context.fg(0.06),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-                color: selected
-                    ? Color(0xFF0A84FF)
-                    : context.fg(0.12)),
+            border: Border.all(color: selected ? accent : context.fg(0.12)),
           ),
-          child: Text('$label $count',
-              style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight:
-                      selected ? FontWeight.w600 : FontWeight.w400,
-                  color: selected
-                      ? Color(0xFF0A84FF)
-                      : context.fg(0.65))),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (dot != null) ...[
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration:
+                      BoxDecoration(color: dot, shape: BoxShape.circle),
+                ),
+                SizedBox(width: 5),
+              ],
+              Text(label,
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight:
+                          selected ? FontWeight.w600 : FontWeight.w400,
+                      color: selected ? accent : context.fg(0.65))),
+            ],
+          ),
         ),
       );
     }
 
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        pill('all', '全部', all.length),
-        SizedBox(width: 8),
-        pill('undone', '未完成', undone),
-        SizedBox(width: 8),
-        pill('done', '已完成', done),
+        Row(
+          children: [
+            pill(
+              label: '全部 ${all.length}',
+              selected: _filter == 'all',
+              onTap: () => setState(() => _filter = 'all'),
+            ),
+            SizedBox(width: 8),
+            pill(
+              label: '未完成 $undone',
+              selected: _filter == 'undone',
+              onTap: () => setState(() => _filter = 'undone'),
+            ),
+            SizedBox(width: 8),
+            pill(
+              label: '已完成 $done',
+              selected: _filter == 'done',
+              onTap: () => setState(() => _filter = 'done'),
+            ),
+          ],
+        ),
+        SizedBox(height: 8),
+        // 优先级过滤：点已选中的再次点击 = 取消筛选
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              Text('优先级',
+                  style: TextStyle(fontSize: 12, color: context.fg(0.45))),
+              SizedBox(width: 8),
+              pill(
+                label: '全部',
+                selected: _priorityFilter == null,
+                onTap: () => setState(() => _priorityFilter = null),
+              ),
+              for (final p in PriorityStyle.displayOrder) ...[
+                SizedBox(width: 8),
+                pill(
+                  label: PriorityStyle.labelOf(p),
+                  dot: PriorityStyle.colorOf(p),
+                  anchor: PriorityStyle.colorOf(p),
+                  selected: _priorityFilter == p,
+                  onTap: () => setState(
+                      () => _priorityFilter = _priorityFilter == p ? null : p),
+                ),
+              ],
+            ],
+          ),
+        ),
       ],
     );
   }
 
-  /// 距今天最近的日程置顶；其余按天分组、组内按时间新→旧
-  List<Widget> _buildGroups(BuildContext context, List<dynamic> rawItems) {
-    final items = rawItems.cast<ScheduleItem>();
-    DateTime keyOf(ScheduleItem it) {
-      final t = it.startTime ?? it.createdAt;
-      return DateTime(t.year, t.month, t.day);
+  /// 过滤结果为空时的提示文案
+  String _emptyLabel() {
+    final priority = _priorityFilter;
+    if (priority != null) {
+      return '没有「${PriorityStyle.labelOf(priority)}」优先级的日程';
     }
+    return _filter == 'done' ? '还没有已完成的日程' : '没有未完成的日程';
+  }
 
+  /// 未完成中距今天最近的日程置顶；其余按天分组、组内按时间新→旧
+  List<Widget> _buildGroups(BuildContext context, List<ScheduleItem> items) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final tomorrow = today.add(const Duration(days: 1));
 
-    // ① 离今天最近的一条置顶（按日期差，未来优先于过去）
-    ScheduleItem? nearest;
-    int nearestScore = 1 << 30;
-    for (final it in items) {
-      final day = keyOf(it);
-      final diff = day.difference(today).inDays;
-      // 未来日期差值为正、优先；同距离时未来排前
-      final score = diff.abs() * 2 + (diff < 0 ? 1 : 0);
-      if (score < nearestScore) {
-        nearestScore = score;
-        nearest = it;
-      }
-    }
+    // ① 置顶：未完成中距今天最近的一条；距离相同时先收到的优先。
+    //    完成一条后下一次 build 会自动顺延给下一条最近的。
+    final nearest = pickPinned(items, now: now);
 
     final rest = items.where((e) => !identical(e, nearest)).toList();
     final groups = <DateTime, List<ScheduleItem>>{};
     for (final it in rest) {
-      groups.putIfAbsent(keyOf(it), () => []).add(it);
+      groups.putIfAbsent(dayKeyOf(it), () => []).add(it);
     }
     final days = groups.keys.toList()
       ..sort((a, b) => b.compareTo(a)); // 新日期在上
@@ -208,8 +267,14 @@ class _HomePageState extends State<HomePage> {
           key: ValueKey('card-${item.id}'),
           item: item,
           onTap: () => Navigator.of(context).push(
-            GlassPageRoute(page: DetailPage(item: item)),
+            GlassPageRoute(
+              page: DetailPage(
+                item: item,
+                onPriorityChanged: (p) => repository.setPriority(item.id, p),
+              ),
+            ),
           ),
+          onSetPriority: (p) => repository.setPriority(item.id, p),
           onCopy: () => Clipboard.setData(ClipboardData(text: item.rawText)),
           onDelete: () {
             repository.remove(item.id);

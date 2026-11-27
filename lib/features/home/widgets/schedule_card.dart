@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../core/app_settings.dart';
 import '../../../core/theme/glass_menu.dart';
 import '../../../core/theme/liquid_glass.dart';
+import '../../../core/theme/priority_style.dart';
 import '../../../data/models/schedule_item.dart';
 import '../../../core/theme/app_theme.dart';
 import 'swipe_actions.dart';
@@ -18,6 +19,9 @@ class ScheduleCard extends StatefulWidget {
   /// 右滑切换完成状态
   final VoidCallback? onToggleDone;
 
+  /// 长按菜单里快速调整优先级
+  final ValueChanged<SchedulePriority>? onSetPriority;
+
   ScheduleCard({
     super.key,
     required this.item,
@@ -25,6 +29,7 @@ class ScheduleCard extends StatefulWidget {
     this.onCopy,
     this.onDelete,
     this.onToggleDone,
+    this.onSetPriority,
   });
 
   @override
@@ -66,16 +71,8 @@ class _ScheduleCardState extends State<ScheduleCard>
     super.dispose();
   }
 
-  Color get _accent {
-    switch (item.priority) {
-      case SchedulePriority.high:
-        return Color(0xFFFF6B6B);
-      case SchedulePriority.medium:
-        return Color(0xFF0A84FF);
-      case SchedulePriority.low:
-        return Color(0xFF00C2A8);
-    }
-  }
+  /// 左侧图标颜色 = 优先级（紧急红 / 中等黄 / 一般蓝）
+  Color get _accent => PriorityStyle.colorOf(item.priority);
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +85,18 @@ class _ScheduleCardState extends State<ScheduleCard>
         icon: Icons.open_in_new_rounded,
         label: '查看详情',
         onTap: () => widget.onTap?.call());
+    final urgentItem = GlassMenuItem(
+        icon: Icons.priority_high_rounded,
+        label: '设为紧急',
+        onTap: () => widget.onSetPriority?.call(SchedulePriority.high));
+    final mediumItem = GlassMenuItem(
+        icon: Icons.remove_rounded,
+        label: '设为中等',
+        onTap: () => widget.onSetPriority?.call(SchedulePriority.medium));
+    final normalItem = GlassMenuItem(
+        icon: Icons.low_priority_rounded,
+        label: '设为一般',
+        onTap: () => widget.onSetPriority?.call(SchedulePriority.low));
     final copyItem = GlassMenuItem(
         icon: Icons.copy_all_rounded,
         label: '复制原文',
@@ -121,6 +130,11 @@ class _ScheduleCardState extends State<ScheduleCard>
                 anchor: rect,
                 items: [
                   openItem,
+                  if (widget.onSetPriority != null) ...[
+                    urgentItem,
+                    mediumItem,
+                    normalItem,
+                  ],
                   if (widget.onCopy != null) copyItem,
                   if (widget.onDelete != null) deleteItem,
                 ],
@@ -130,6 +144,15 @@ class _ScheduleCardState extends State<ScheduleCard>
                 final picked = GlassMenu.finish(pos);
                 if (picked == null) return;
                 if (picked == openItem) widget.onTap?.call();
+                if (picked == urgentItem) {
+                  widget.onSetPriority?.call(SchedulePriority.high);
+                }
+                if (picked == mediumItem) {
+                  widget.onSetPriority?.call(SchedulePriority.medium);
+                }
+                if (picked == normalItem) {
+                  widget.onSetPriority?.call(SchedulePriority.low);
+                }
                 if (picked == copyItem) widget.onCopy?.call();
                 if (picked == deleteItem) widget.onDelete?.call();
               },

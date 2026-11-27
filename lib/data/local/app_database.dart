@@ -18,7 +18,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'tasks_flutter.db');
     _db = await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE schedules (
@@ -31,7 +31,7 @@ class AppDatabase {
             source_app TEXT,
             raw_text TEXT,
             confidence REAL,
-            priority INTEGER,
+            priority INTEGER NOT NULL DEFAULT 0,
             completed INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER
           )
@@ -63,6 +63,17 @@ class AppDatabase {
           await db.execute(
               'ALTER TABLE schedules ADD COLUMN completed INTEGER NOT NULL DEFAULT 0');
         }
+        if (oldV < 4) {
+          // 优先级此前没有 UI（默认为「中等」且不可改），统一回落为
+          // 「一般（蓝色，index 0）」；同时兜底补列，兼容更早的库结构。
+          final cols = await db.rawQuery('PRAGMA table_info(schedules)');
+          final hasPriority = cols.any((c) => c['name'] == 'priority');
+          if (!hasPriority) {
+            await db.execute(
+                'ALTER TABLE schedules ADD COLUMN priority INTEGER NOT NULL DEFAULT 0');
+          }
+          await db.execute('UPDATE schedules SET priority = 0');
+        }
       },
     );
     return _db!;
@@ -85,6 +96,16 @@ class AppDatabase {
   Future<void> deleteSchedule(String id) async {
     final d = await db;
     await d.delete('schedules', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> updateSchedulePriority(SchedulePriority priority, String id) async {
+    final d = await db;
+    await d.update(
+      'schedules',
+      {'priority': priority.index},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 
   Future<void> updateScheduleCompleted(String id, bool completed) async {

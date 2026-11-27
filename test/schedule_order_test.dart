@@ -1,0 +1,151 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tasks_flutter/data/models/schedule_item.dart';
+import 'package:tasks_flutter/features/home/schedule_order.dart';
+
+/// 置顶选择与过滤的纯函数单测（不依赖 widget / 数据库）。
+///
+/// 置顶规则：未完成里距今天最近的一条；距离相同按接收时间先后；
+/// 完成一条自动顺延，取消完成后恢复。
+ScheduleItem makeItem(
+  String id, {
+  DateTime? start,
+  DateTime? created,
+  bool completed = false,
+  SchedulePriority priority = SchedulePriority.low,
+}) {
+  final createdAt = created ?? DateTime(2026, 11, 1, 9);
+  return ScheduleItem(
+    id: id,
+    title: id,
+    startTime: start,
+    sourceApp: '微信',
+    rawText: id,
+    confidence: 1,
+    createdAt: createdAt,
+    completed: completed,
+    priority: priority,
+  );
+}
+
+void main() {
+  // 固定「现在」：2026-11-27 21:00（周五）
+  final now = DateTime(2026, 11, 27, 21, 0);
+  DateTime day(int offset, {int hour = 10}) =>
+      DateTime(2026, 11, 27 + offset, hour);
+
+  group('pickPinned', () {
+    test('跳过已完成：已完成最近的一条 → 展示下一条最近的未完成', () {
+      final items = [
+        makeItem('today-done', start: day(0), completed: true),
+        makeItem('tomorrow', start: day(1)),
+        makeItem('day3', start: day(3)),
+      ];
+      expect(pickPinned(items, now: now)?.id, 'tomorrow');
+    });
+
+    test('全部已完成 → 不置顶', () {
+      final items = [
+        makeItem('a', start: day(0), completed: true),
+        makeItem('b', start: day(2), completed: true),
+      ];
+      expect(pickPinned(items, now: now), isNull);
+    });
+
+    test('空列表 → null', () {
+      expect(pickPinned(const [], now: now), isNull);
+    });
+
+    test('取消完成后重新置顶（最近的未完成换了人）', () {
+      final items = [
+        makeItem('today', start: day(0)),
+        makeItem('tomorrow', start: day(1)),
+      ];
+      expect(pickPinned(items, now: now)?.id, 'today');
+
+      // 模拟「今天这条被标记完成」
+      final afterDone = [
+        makeItem('today', start: day(0), completed: true),
+        makeItem('tomorrow', start: day(1)),
+      ];
+      expect(pickPinned(afterDone, now: now)?.id, 'tomorrow');
+    });
+
+    test('今天优先于明天，明天优先于后天', () {
+      final items = [
+        makeItem('day2', start: day(2)),
+        makeItem('today', start: day(0, hour: 8)),
+        makeItem('day1', start: day(1)),
+      ];
+      expect(pickPinned(items, now: now)?.id, 'today');
+    });
+
+    test('同距离优先未来（明天 > 昨天）', () {
+      final items = [
+        makeItem('yesterday', start: day(-1)),
+        makeItem('tomorrow', start: day(1)),
+      ];
+      expect(pickPinned(items, now: now)?.id, 'tomorrow');
+    });
+
+    test('距离相同 → 按接收到消息的时间先后（先收到的优先）', () {
+      final items = [
+        makeItem('later', start: day(1), created: DateTime(2026, 11, 27, 9)),
+        makeItem('earlier', start: day(1), created: DateTime(2026, 11, 27, 8)),
+      ];
+      expect(pickPinned(items, now: now)?.id, 'earlier');
+    });
+
+    test('已完成条目不影响同距离下的接收时间比较', () {
+      final items = [
+        makeItem('done-earliest',
+            start: day(1),
+            created: DateTime(2026, 11, 27, 7),
+            completed: true),
+        makeItem('b', start: day(1), created: DateTime(2026, 11, 27, 9)),
+        makeItem('a', start: day(1), created: DateTime(2026, 11, 27, 8)),
+      ];
+      expect(pickPinned(items, now: now)?.id, 'a');
+    });
+  });
+
+  group('filterSchedules', () {
+    final items = [
+      makeItem('u-high', start: day(0), priority: SchedulePriority.high),
+      makeItem('u-low', start: day(1)),
+      makeItem('d-medium',
+          start: day(2),
+          completed: true,
+          priority: SchedulePriority.medium),
+    ];
+
+    test('两个维度都可为 null（全部）', () {
+      expect(filterSchedules(items).length, 3);
+    });
+
+    test('按完成状态过滤', () {
+      expect(filterSchedules(items, completed: false).map((e) => e.id),
+          ['u-high', 'u-low']);
+      expect(filterSchedules(items, completed: true).map((e) => e.id),
+          ['d-medium']);
+    });
+
+    test('按优先级过滤', () {
+      expect(filterSchedules(items, priority: SchedulePriority.high).length, 1);
+      expect(filterSchedules(items, priority: SchedulePriority.low).length, 1);
+      expect(filterSchedules(items, priority: SchedulePriority.medium).length, 1);
+    });
+
+    test('完成状态 + 优先级组合过滤', () {
+      expect(
+          filterSchedules(items,
+                  completed: true, priority: SchedulePriority.medium)
+              .map((e) => e.id),
+          ['d-medium']);
+      expect(
+          filterSchedules(items,
+                  completed: false, priority: SchedulePriority.medium)
+              .length,
+          0);
+    });
+  });
+}
