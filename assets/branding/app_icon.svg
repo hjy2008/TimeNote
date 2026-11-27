@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"
+     viewBox="0 0 1024 1024">
+
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2F6BFF"/>
+      <stop offset="0.55" stop-color="#4A6BFF"/>
+      <stop offset="1" stop-color="#7B5BFF"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.28" cy="0.2" r="0.78">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0.5" cy="0.5" r="0.72">
+      <stop offset="0.55" stop-color="#0B1B5C" stop-opacity="0"/>
+      <stop offset="1" stop-color="#0B1B5C" stop-opacity="0.20"/>
+    </radialGradient>
+    <filter id="cardShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="16" stdDeviation="16" flood-color="#0A1B4D" flood-opacity="0.30"/>
+    </filter>
+  </defs>
+
+  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <rect width="1024" height="1024" rx="232" fill="url(#glow)"/>
+  <rect width="1024" height="1024" rx="232" fill="url(#vignette)"/>
+  <g transform="rotate(-7 512 512)">
+    <!-- 便签卡 -->
+    <rect x="286" y="258" width="452" height="508" rx="96" fill="#FFFFFF" filter="url(#cardShadow)"/>
+    <!-- 表盘 -->
+    <circle cx="512" cy="474" r="126" fill="none" stroke="#0A84FF" stroke-width="46"/>
+    <path d="M512 402 V474 H582" fill="none" stroke="#0A84FF" stroke-width="34"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="512" cy="474" r="16" fill="#0A84FF"/>
+    <!-- 便签横线 -->
+    <rect x="406" y="650" width="212" height="24" rx="12" fill="#C7D8FF"/>
+    <rect x="406" y="696" width="148" height="24" rx="12" fill="#DBE5FF"/>
+    <!-- 通知圆点 -->
+    <circle cx="664" cy="330" r="66" fill="#FF3B30" stroke="#FFFFFF" stroke-width="26"/>
+
+  </g>
+</svg>

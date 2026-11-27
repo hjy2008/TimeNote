@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"
+     viewBox="0 0 1024 1024">
+  <g transform="translate(512 512) scale(1.06) translate(-512 -512)">
+    <g transform="rotate(-7 512 512)">
+    <!-- 便签卡 -->
+    <rect x="286" y="258" width="452" height="508" rx="96" fill="#FFFFFF" filter="url(#cardShadow)"/>
+    <!-- 表盘 -->
+    <circle cx="512" cy="474" r="126" fill="none" stroke="#0A84FF" stroke-width="46"/>
+    <path d="M512 402 V474 H582" fill="none" stroke="#0A84FF" stroke-width="34"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="512" cy="474" r="16" fill="#0A84FF"/>
+    <!-- 便签横线 -->
+    <rect x="406" y="650" width="212" height="24" rx="12" fill="#C7D8FF"/>
+    <rect x="406" y="696" width="148" height="24" rx="12" fill="#DBE5FF"/>
+    <!-- 通知圆点 -->
+    <circle cx="664" cy="330" r="66" fill="#FF3B30" stroke="#FFFFFF" stroke-width="26"/>
+
+    </g>
+  </g>
+</svg>
