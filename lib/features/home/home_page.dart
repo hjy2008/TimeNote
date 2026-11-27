@@ -274,8 +274,6 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
                 autofocus: true,
                 minLines: 3,
                 maxLines: 5,
-                enableSuggestions: false,
-                spellCheckConfiguration: const SpellCheckConfiguration.disabled(),
                 style: const TextStyle(color: Colors.white, fontSize: 15),
                 cursorColor: const Color(0xFF0A84FF),
                 decoration: const InputDecoration(
