@@ -266,15 +266,17 @@ class _HomePageState extends State<HomePage> {
       transitionDuration: const Duration(milliseconds: 420),
       pageBuilder: (_, __, ___) => _ManualInputSheet(pipeline: pipeline),
       transitionBuilder: (context, animation, secondaryAnimation, child) {
+        // 弹簧手感：生长时轻微过冲（easeOutBack），收起时快速收回
         final curved = CurvedAnimation(
           parent: animation,
-          curve: Curves.easeOutCubic,
+          curve: Curves.easeOutBack,
           reverseCurve: Curves.easeInCubic,
         );
         return AnimatedBuilder(
           animation: curved,
           builder: (context, _) {
-            final t = curved.value.clamp(0.0, 1.0);
+            final spring = curved.value; // 0..~1.1（带回弹过冲）
+            final t = spring.clamp(0.0, 1.0);
             final insets = MediaQuery.of(context).viewInsets.bottom;
             return Align(
               alignment: Alignment.bottomCenter,
@@ -286,7 +288,7 @@ class _HomePageState extends State<HomePage> {
                   child: Opacity(
                     opacity: Curves.easeIn.transform(t),
                     child: Transform.scale(
-                      scale: 0.94 + 0.06 * t,
+                      scale: 0.86 + 0.14 * spring,
                       child: child,
                     ),
                   ),
