@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_settings.dart';
 import '../../core/constants.dart';
 import '../../core/theme/animations.dart';
 import '../../core/theme/liquid_glass.dart';
@@ -57,6 +58,8 @@ class _SettingsPageState extends State<SettingsPage> {
               FadeSlideIn(delay: const Duration(milliseconds: 90), child: _permissionSection()),
               const SizedBox(height: 18),
               FadeSlideIn(delay: const Duration(milliseconds: 140), child: _channelSection()),
+              const SizedBox(height: 18),
+              FadeSlideIn(delay: const Duration(milliseconds: 165), child: _longPressSection()),
               const SizedBox(height: 18),
               FadeSlideIn(delay: const Duration(milliseconds: 190), child: _logSection()),
               const SizedBox(height: 18),
@@ -225,6 +228,76 @@ class _SettingsPageState extends State<SettingsPage> {
             },
           ),
         ],
+      );
+
+  Widget _longPressSection() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('长按菜单'),
+          ListenableBuilder(
+            listenable: AppSettings.instance,
+            builder: (context, _) {
+              final persist = AppSettings.instance.longPressMenuPersist;
+              return LiquidGlass(
+                radius: 22,
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('松手后菜单',
+                        style: TextStyle(fontSize: 15, color: Colors.white)),
+                    const SizedBox(height: 6),
+                    Text(
+                      persist
+                          ? '当前：保留菜单，点击菜单项触发'
+                          : '当前：滑过选项高亮，松手即选中并消失',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.5,
+                          color: Colors.white.withOpacity(0.6)),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        _choice(persist, '松手保留', () {
+                          AppSettings.instance.setLongPressMenuPersist(true);
+                        }),
+                        const SizedBox(width: 10),
+                        _choice(!persist, '松手消失', () {
+                          AppSettings.instance.setLongPressMenuPersist(false);
+                        }),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      );
+
+  Widget _choice(bool selected, String label, VoidCallback onTap) =>
+      GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected
+                ? const Color(0x220A84FF)
+                : Colors.white.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+                color: selected
+                    ? const Color(0xFF0A84FF)
+                    : Colors.white.withOpacity(0.15)),
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  fontSize: 13,
+                  fontWeight:
+                      selected ? FontWeight.w600 : FontWeight.w400,
+                  color: Colors.white)),
+        ),
       );
 
   Widget _logSection() => Column(
