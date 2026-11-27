@@ -84,7 +84,10 @@ class MessageGuardController extends ChangeNotifier {
 
   Future<void> _loadNativeState() async {
     try {
-      final state = await _channel.invokeMapMethod<String, Object?>('getState');
+      // 加超时：原生侧异常时不能让状态条一直卡在「正在刷新」
+      final state = await _channel
+          .invokeMapMethod<String, Object?>('getState')
+          .timeout(const Duration(seconds: 3));
       if (state == null) {
         channelAvailable = false;
         return;
@@ -104,10 +107,16 @@ class MessageGuardController extends ChangeNotifier {
 
   Future<void> _loadConfirmed() async {
     try {
-      autoStartConfirmed = (await _readSetting(autoStartKey)) == '1';
-      associateStartConfirmed = (await _readSetting(associateStartKey)) == '1';
+      // 加超时：极端情况下（本地库尚未就绪 / 测试环境无平台通道）
+      // 读取可能长时间不返回，不能让状态条一直卡在「正在刷新」。
+      autoStartConfirmed = (await _readSetting(autoStartKey)
+              .timeout(const Duration(seconds: 2))) ==
+          '1';
+      associateStartConfirmed = (await _readSetting(associateStartKey)
+              .timeout(const Duration(seconds: 2))) ==
+          '1';
     } catch (_) {
-      // 本地设置读取失败时保留旧值
+      // 本地设置读取失败 / 超时：保留旧值
     }
   }
 

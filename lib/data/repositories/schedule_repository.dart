@@ -8,13 +8,23 @@ import '../models/schedule_item.dart';
 class ScheduleRepository extends ChangeNotifier {
   final AppDatabase _db;
   List<ScheduleItem> _items = const [];
+  List<ScheduleItem> _trashed = const [];
 
   ScheduleRepository({AppDatabase? db}) : _db = db ?? AppDatabase.instance;
 
   List<ScheduleItem> get items => _items;
 
+  /// 回收站里的日程（最近删除的在前）
+  List<ScheduleItem> get trashed => _trashed;
+
   Future<void> load() async {
     _items = await _db.allSchedules();
+    notifyListeners();
+  }
+
+  /// 读取回收站列表
+  Future<void> loadTrash() async {
+    _trashed = await _db.trashedSchedules();
     notifyListeners();
   }
 
@@ -40,9 +50,24 @@ class ScheduleRepository extends ChangeNotifier {
     await ScheduleNotifier.instance.notifyAdded(fixed);
   }
 
+  /// 删除 = 软删除，先进回收站（可恢复 / 永久删除）
   Future<void> remove(String id) async {
-    await _db.deleteSchedule(id);
+    await _db.softDeleteSchedule(id);
     await load();
+    await loadTrash();
+  }
+
+  /// 从回收站恢复回主页列表
+  Future<void> restore(String id) async {
+    await _db.restoreSchedule(id);
+    await load();
+    await loadTrash();
+  }
+
+  /// 从回收站永久删除（不可恢复）
+  Future<void> purge(String id) async {
+    await _db.deleteSchedule(id);
+    await loadTrash();
   }
 
   /// 标记 / 取消完成

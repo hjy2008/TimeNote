@@ -45,12 +45,10 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = context.isDark;
-    final fill = dark
-        ? Colors.white.withOpacity(0.06 + 0.10 * tint.clamp(0.0, 0.5))
-        : Colors.white.withOpacity(0.52 + 0.12 * tint.clamp(0.0, 0.5));
-    final border =
-        dark ? Colors.white.withOpacity(0.14) : AppTheme.ink.withOpacity(0.10);
+    // 用调色板而不是 isDark：深浅色切换时颜色会跟着主题动画逐帧插值
+    final palette = context.palette;
+    final fill = palette.cardFill(tint);
+    final border = palette.cardBorder;
 
     Widget card = Container(
       padding: padding,
@@ -61,9 +59,7 @@ class GlassCard extends StatelessWidget {
         boxShadow: shadow
             ? [
                 BoxShadow(
-                  color: dark
-                      ? Colors.black.withOpacity(0.30)
-                      : Colors.black.withOpacity(0.08),
+                  color: palette.cardShadow,
                   blurRadius: 20,
                   offset: Offset(0, 8),
                 ),
@@ -102,8 +98,9 @@ class GlassCard extends StatelessWidget {
 
 /// 背景高频细节：极淡的点阵，给纯渐变背景增加一点质感。
 class _BackdropDetailPainter extends CustomPainter {
-  final bool dark;
-  const _BackdropDetailPainter({this.dark = true});
+  /// 点阵颜色（深浅色切换时由调色板插值，会跟着渐变）
+  final Color color;
+  const _BackdropDetailPainter(this.color);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -115,14 +112,15 @@ class _BackdropDetailPainter extends CustomPainter {
       }
     }
     final dot = Paint()
-      ..color = dark ? const Color(0x07FFFFFF) : const Color(0x0A141821)
+      ..color = color
       ..strokeWidth = 2.0
       ..strokeCap = ui.StrokeCap.round;
     canvas.drawPoints(ui.PointMode.points, points, dot);
   }
 
   @override
-  bool shouldRepaint(covariant _BackdropDetailPainter old) => old.dark != dark;
+  bool shouldRepaint(covariant _BackdropDetailPainter old) =>
+      old.color != color;
 }
 
 /// 静态背景：渐变 + 极淡点阵 + 暗角，深浅色自适应。
@@ -133,19 +131,18 @@ class GlassBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = context.isDark;
+    final palette = context.palette;
     return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient:
-            dark ? AppTheme.backgroundGradient : AppTheme.backgroundGradientLight,
-      ),
+      // 渐变来自调色板：深浅色切换时跟着主题动画逐帧插值，背景是「渐变过去」
+      decoration: BoxDecoration(gradient: palette.background),
       child: Stack(
         fit: StackFit.expand,
         children: [
           // 高频细节点阵
           Positioned.fill(
             child: IgnorePointer(
-              child: CustomPaint(painter: _BackdropDetailPainter(dark: dark)),
+              child: CustomPaint(
+                  painter: _BackdropDetailPainter(palette.dotColor)),
             ),
           ),
           // 暗角：制造纵深，同时压住四角让视线居中
@@ -158,7 +155,7 @@ class GlassBackground extends StatelessWidget {
                     radius: 1.2,
                     colors: [
                       Colors.transparent,
-                      Colors.black.withOpacity(dark ? 0.38 : 0.14),
+                      palette.vignetteColor,
                     ],
                     stops: const [0.5, 1.0],
                   ),

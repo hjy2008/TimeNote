@@ -101,6 +101,23 @@ class ApkInstaller {
   }
 
   /// 在浏览器打开链接（下载失败时引导用户手动去 GitHub 发布页）
+  /// 打开邮件 App「写邮件」界面（收件人 / 标题已填好）；返回是否成功拉起
+  static Future<bool> sendEmail({
+    required String to,
+    String subject = '',
+  }) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'sendEmail',
+            {'to': to, 'subject': subject},
+          ) ??
+          false;
+    } catch (e) {
+      debugPrint('ApkInstaller.sendEmail failed: $e');
+      return false;
+    }
+  }
+
   static Future<bool> openUrl(String url) async {
     try {
       return await _channel.invokeMethod<bool>('openUrl', {'url': url}) ??

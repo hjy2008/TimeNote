@@ -45,6 +45,11 @@ object ApkInstaller {
                     val url = call.argument<String>("url")
                     result.success(!url.isNullOrEmpty() && openUrl(activity, url))
                 }
+                "sendEmail" -> {
+                    val to = call.argument<String>("to").orEmpty()
+                    val subject = call.argument<String>("subject").orEmpty()
+                    result.success(sendEmail(activity, to, subject))
+                }
                 else -> result.notImplemented()
             }
         }
@@ -165,6 +170,37 @@ object ApkInstaller {
         true
     } catch (_: Exception) {
         false
+    }
+
+    /**
+     * 打开邮件 App 的「写邮件」界面（收件人 / 标题已填好）。
+     * 优先 ACTION_SENDTO mailto:（邮件客户端的标准意图）；
+     * 没有应用注册邮件协议时回退 ACTION_VIEW。
+     */
+    private fun sendEmail(activity: Activity, to: String, subject: String): Boolean {
+        if (to.isBlank()) return false
+        val uri = Uri.Builder()
+            .scheme("mailto")
+            .path(to)
+            .appendQueryParameter("subject", subject)
+            .build()
+        return try {
+            activity.startActivity(
+                Intent(Intent.ACTION_SENDTO, uri)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            true
+        } catch (_: Exception) {
+            try {
+                activity.startActivity(
+                    Intent(Intent.ACTION_VIEW, uri)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     private fun sha256ColonHex(bytes: ByteArray): String {

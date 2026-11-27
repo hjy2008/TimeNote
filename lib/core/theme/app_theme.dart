@@ -57,6 +57,7 @@ class AppTheme {
         centerTitle: false,
         foregroundColor: ink,
       ),
+      extensions: const [AppPalette.light],
     );
   }
 
@@ -79,6 +80,7 @@ class AppTheme {
         centerTitle: false,
         foregroundColor: textPrimary,
       ),
+      extensions: const [AppPalette.dark],
     );
   }
 }
@@ -88,7 +90,95 @@ class AppTheme {
 extension AppAdaptiveColor on BuildContext {
   bool get isDark => Theme.of(this).brightness == Brightness.dark;
 
-  Color fg(double opacity) => isDark
-      ? Colors.white.withOpacity(opacity)
-      : AppTheme.ink.withOpacity(opacity);
+  /// 当前配色：深浅色切换时由 AnimatedTheme 逐帧插值，
+  /// 所以背景渐变、文字、卡片、描边都是渐变过去，不会瞬间跳变。
+  AppPalette get palette =>
+      Theme.of(this).extension<AppPalette>() ??
+      (isDark ? AppPalette.dark : AppPalette.light);
+
+  Color fg(double opacity) => palette.fg(opacity);
 }
+
+/// 深浅色调色板：只存一个进度 t（0=浅色，1=深色），
+/// 颜色都在浅色值与深色值之间按 t 插值。
+///
+/// 挂在 ThemeData.extensions 上：MaterialApp 切主题时 AnimatedTheme 会调用
+/// [lerp]，让 t 从 0 平滑走到 1（或反向），整页颜色随之过渡。
+class AppPalette extends ThemeExtension<AppPalette> {
+  /// 0 = 浅色，1 = 深色；切换动画进行中被逐帧插值
+  final double t;
+
+  const AppPalette([this.t = 0]);
+
+  static const AppPalette light = AppPalette(0);
+  static const AppPalette dark = AppPalette(1);
+
+  /// 在浅色值与深色值之间插值
+  Color mix(Color light, Color dark) => Color.lerp(light, dark, t)!;
+
+  /// 在浅色数值与深色数值之间插值（透明度等）
+  double mixD(double light, double dark) => _mixD(light, dark, t);
+
+  /// 前景基色：浅色 = 墨色，深色 = 白
+  Color get ink => mix(AppTheme.ink, Colors.white);
+
+  Color fg(double opacity) => ink.withOpacity(opacity);
+
+  /// 玻璃卡片填充（tint 为各卡片自己的不透明度档位）
+  Color cardFill(double tint) {
+    final c = tint.clamp(0.0, 0.5).toDouble();
+    return mix(
+      Colors.white.withOpacity(0.52 + 0.12 * c),
+      Colors.white.withOpacity(0.06 + 0.10 * c),
+    );
+  }
+
+  /// 玻璃卡片描边
+  Color get cardBorder =>
+      mix(AppTheme.ink.withOpacity(0.10), Colors.white.withOpacity(0.14));
+
+  /// 玻璃卡片投影
+  Color get cardShadow => Colors.black.withOpacity(mixD(0.08, 0.30));
+
+  /// 页面背景渐变（晨雾蓝灰 ⇄ 深空蓝紫），四段颜色逐段插值
+  LinearGradient get background => LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          for (var i = 0;
+              i < AppTheme.backgroundGradient.colors.length;
+              i++)
+            mix(
+              AppTheme.backgroundGradientLight.colors[i],
+              AppTheme.backgroundGradient.colors[i],
+            ),
+        ],
+        stops: AppTheme.backgroundGradient.stops,
+      );
+
+  /// 背景点阵颜色
+  Color get dotColor => mix(const Color(0x0A141821), const Color(0x07FFFFFF));
+
+  /// 暗角颜色
+  Color get vignetteColor => Colors.black.withOpacity(mixD(0.14, 0.38));
+
+  /// 不透明浮层（弹窗）背景 / 描边 / 投影
+  Color get sheetFill => mix(Colors.white, const Color(0xFF181B22));
+  Color get sheetBorder =>
+      mix(AppTheme.ink.withOpacity(0.08), Colors.white.withOpacity(0.10));
+  Color get sheetShadow => Colors.black.withOpacity(mixD(0.18, 0.45));
+
+  /// 中间层浮层（长按菜单 / 输入卡）
+  Color get panelFill => mix(Colors.white, const Color(0xFF1C2440));
+
+  @override
+  AppPalette copyWith({double? t}) => AppPalette(t ?? this.t);
+
+  @override
+  AppPalette lerp(covariant AppPalette? other, double t) =>
+      AppPalette(_mixD(this.t, other?.t ?? 0, t));
+}
+
+/// 数值线性插值（调色板内部用）
+double _mixD(double light, double dark, double t) =>
+    light + (dark - light) * t;

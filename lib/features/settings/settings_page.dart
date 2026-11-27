@@ -12,6 +12,7 @@ import '../../services/background/notification_bridge.dart';
 import '../../services/background/notification_pipeline.dart';
 import '../../services/logging/activity_log.dart';
 import '../../services/notifications/schedule_notifier.dart';
+import '../../services/update/apk_installer.dart';
 import '../../services/update/update_service.dart';
 import 'llm_channels_page.dart';
 import 'log_page.dart';
@@ -723,17 +724,15 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
         ],
       );
 
-  /// 软件更新：自动检查开关、当前状态、手动检查入口
+  /// 软件更新：当前状态、手动检查入口（自动检查是固定行为，不设开关）
   Widget _updateSection() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _sectionTitle('软件更新'),
           ListenableBuilder(
-            listenable:
-                Listenable.merge([UpdateService.instance, AppSettings.instance]),
+            listenable: UpdateService.instance,
             builder: (context, _) {
               final svc = UpdateService.instance;
-              final auto = AppSettings.instance.autoUpdateCheck;
               final tone = switch (svc.phase) {
                 UpdatePhase.checking => const Color(0xFF0A84FF),
                 UpdatePhase.upToDate => const Color(0xFF00C2A8),
@@ -791,19 +790,18 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                     SizedBox(height: 6),
                     Row(
                       children: [
-                        Text('自动检查更新',
+                        Icon(Icons.bolt_rounded,
+                            size: 15, color: context.fg(0.5)),
+                        SizedBox(width: 6),
+                        Text('每次启动自动检查更新',
                             style: TextStyle(
                                 fontSize: 14, color: context.fg(0.9))),
-                        Spacer(),
-                        Switch(
-                          value: auto,
-                          onChanged: (v) =>
-                              AppSettings.instance.setAutoUpdateCheck(v),
-                        ),
                       ],
                     ),
+                    SizedBox(height: 6),
                     Text(
-                      '启动时静默检查 GitHub 发布（每 24 小时最多一次），发现新版本自动弹窗；安装包经 gh-proxy.org 镜像下载并校验签名。',
+                      '无需设置：每次启动都会静默检查 GitHub 发布并自动弹窗（不限次数）；'
+                      '安装包经 gh-proxy.org 镜像下载并校验签名。',
                       style: TextStyle(
                           fontSize: 12,
                           height: 1.5,
@@ -841,11 +839,86 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                 _kv('模型体积', '33.5 MB'),
                 _kv('单条推理延迟', '约 6 ms (CPU)'),
                 _kv('版本', AppConstants.appVersion),
+                SizedBox(height: 4),
+                // GitHub 仓库地址：点按用浏览器打开
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => ApkInstaller.openUrl(AppConstants.repoPage),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Text('GitHub 地址',
+                            style: TextStyle(
+                                fontSize: 13.5,
+                                color: context.fg(0.6))),
+                        Spacer(),
+                        Flexible(
+                          child: Text(
+                            'github.com/${AppConstants.githubRepo}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 13.5, color: AppTheme.accent),
+                          ),
+                        ),
+                        SizedBox(width: 4),
+                        const Icon(Icons.open_in_new_rounded,
+                            size: 13, color: AppTheme.accent),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(height: 4),
+                // 意见反馈：点按自动跳到邮件 App 的写邮件界面
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _sendFeedback,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Text('意见反馈',
+                            style: TextStyle(
+                                fontSize: 13.5,
+                                color: context.fg(0.6))),
+                        Spacer(),
+                        Flexible(
+                          child: Text(
+                            AppConstants.feedbackEmail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 13.5, color: AppTheme.accent),
+                          ),
+                        ),
+                        SizedBox(width: 4),
+                        const Icon(Icons.mail_outline_rounded,
+                            size: 13, color: AppTheme.accent),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
         ],
       );
+
+  /// 意见反馈：拉起邮件 App 写邮件界面（收件人 + 标题已填好）
+  Future<void> _sendFeedback() async {
+    final ok = await ApkInstaller.sendEmail(
+      to: AppConstants.feedbackEmail,
+      subject: AppConstants.feedbackSubject,
+    );
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('没有找到可用的邮件 App，可手动发送到 ${AppConstants.feedbackEmail}'),
+        ),
+      );
+    }
+  }
 
   Widget _sectionTitle(String s) => Padding(
         padding: EdgeInsets.only(left: 6, bottom: 10),

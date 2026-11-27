@@ -22,6 +22,9 @@ class ScheduleItem {
   /// 是否已标记完成（列表页左滑/右滑切换）
   final bool completed;
 
+  /// 删除时间：非空表示这条在「回收站」里（软删除，可恢复 / 永久删除）
+  final DateTime? deletedAt;
+
   const ScheduleItem({
     required this.id,
     required this.title,
@@ -35,7 +38,11 @@ class ScheduleItem {
     this.priority = SchedulePriority.low,
     required this.createdAt,
     this.completed = false,
+    this.deletedAt,
   });
+
+  /// 是否在回收站里
+  bool get isTrashed => deletedAt != null;
 
   /// 是否已过期
   bool get isPast {
@@ -64,6 +71,7 @@ class ScheduleItem {
         'priority': priority.index,
         'completed': completed ? 1 : 0,
         'created_at': createdAt.millisecondsSinceEpoch,
+        'deleted_at': deletedAt?.millisecondsSinceEpoch,
       };
 
   factory ScheduleItem.fromMap(Map<String, dynamic> m) => ScheduleItem(
@@ -82,10 +90,18 @@ class ScheduleItem {
         confidence: (m['confidence'] as num?)?.toDouble() ?? 0.0,
         priority: _priorityFromMap(m['priority']),
         completed: (m['completed'] as int?) == 1,
+        deletedAt: m['deleted_at'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(m['deleted_at'] as int),
         createdAt: DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int),
       );
 
-  ScheduleItem copyWith({String? id, bool? completed, SchedulePriority? priority}) =>
+  ScheduleItem copyWith({
+    String? id,
+    bool? completed,
+    SchedulePriority? priority,
+    DateTime? deletedAt,
+  }) =>
       ScheduleItem(
         id: id ?? this.id,
         title: title,
@@ -98,6 +114,7 @@ class ScheduleItem {
         confidence: confidence,
         priority: priority ?? this.priority,
         completed: completed ?? this.completed,
+        deletedAt: deletedAt ?? this.deletedAt,
         createdAt: createdAt,
       );
 

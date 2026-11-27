@@ -8,14 +8,40 @@ import 'package:tasks_flutter/data/models/schedule_item.dart';
 
 /// 假仓库：只维护内存列表，不碰 SQLite（widget 测试无需 path_provider）
 class FakeScheduleRepository extends ScheduleRepository {
-  FakeScheduleRepository(List<ScheduleItem> items) : _list = items;
+  FakeScheduleRepository(List<ScheduleItem> items, {List<ScheduleItem>? trashed})
+      : _list = items,
+        _trashed = trashed ?? [];
+
   List<ScheduleItem> _list;
+  List<ScheduleItem> _trashed;
 
   @override
   List<ScheduleItem> get items => _list;
 
   @override
+  List<ScheduleItem> get trashed => _trashed;
+
+  @override
   Future<void> load() async {}
+
+  @override
+  Future<void> loadTrash() async {
+    notifyListeners();
+  }
+
+  @override
+  Future<void> restore(String id) async {
+    final back = _trashed.where((e) => e.id == id).toList();
+    _trashed = _trashed.where((e) => e.id != id).toList();
+    _list = [...back, ..._list];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> purge(String id) async {
+    _trashed = _trashed.where((e) => e.id != id).toList();
+    notifyListeners();
+  }
 
   @override
   Future<void> add(ScheduleItem item) async {
@@ -25,7 +51,9 @@ class FakeScheduleRepository extends ScheduleRepository {
 
   @override
   Future<void> remove(String id) async {
+    final gone = _list.where((e) => e.id == id).toList();
     _list = _list.where((e) => e.id != id).toList();
+    _trashed = [...gone, ..._trashed];
     notifyListeners();
   }
 

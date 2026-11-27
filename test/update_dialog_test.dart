@@ -88,4 +88,62 @@ void main() {
     expect(find.textContaining('当前 v'), findsOneWidget);
     expect(find.text('好的'), findsOneWidget);
   });
+
+  testWidgets('打开弹窗带生长动画：先小后大，结束回到原大小', (tester) async {
+    service.release = makeRelease();
+    service.phase = UpdatePhase.available;
+
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: Scaffold(
+        body: Builder(
+          builder: (ctx) => Center(
+            child: TextButton(
+              onPressed: () => showUpdateDialog(ctx, auto: true),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('打开'));
+    await tester.pump(); // 路由入场动画开始（第一帧还是 0.84 倍大小）
+
+    // 最外层的 ScaleTransition 就是弹窗的「生长」动画
+    ScaleTransition routeScale() => tester.widget<ScaleTransition>(
+          find
+              .ancestor(
+                of: find.text('发现新版本'),
+                matching: find.byType(ScaleTransition),
+              )
+              .last,
+        );
+
+    expect(routeScale().scale.value, lessThan(0.95)); // 还小一圈，正在长
+
+    await tester.pumpAndSettle();
+    expect(routeScale().scale.value, closeTo(1.0, 0.01)); // 长得刚好原大小
+  });
+
+  testWidgets('阶段切换有淡入淡出过渡：旧内容先留一帧再消失', (tester) async {
+    service.phase = UpdatePhase.checking;
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: const UpdateDialog(auto: true),
+    ));
+    await tester.pump(); // 正在检查
+    expect(find.text('正在从 GitHub 获取最新版本…'), findsOneWidget);
+
+    service.release = makeRelease();
+    service.phase = UpdatePhase.available;
+    service.notifyListeners();
+    await tester.pump(const Duration(milliseconds: 60)); // 过渡中
+
+    expect(find.text('发现新版本'), findsOneWidget);
+    expect(find.text('正在从 GitHub 获取最新版本…'), findsOneWidget); // 还在淡出
+
+    await tester.pumpAndSettle();
+    expect(find.text('正在从 GitHub 获取最新版本…'), findsNothing);
+    expect(find.text('发现新版本'), findsOneWidget);
+  });
 }

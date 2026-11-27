@@ -273,4 +273,30 @@ void main() {
     expect(native.countOf('getState'), before + 2);
     expect(find.text('通知监听已连接'), findsOneWidget);
   });
+
+  testWidgets('刷新期间刷新图标持续旋转，结束后停住', (tester) async {
+    await pumpChip(tester);
+    final gate = Completer<void>();
+    native.holdGetState = gate;
+    await tester.tap(chip);
+    await tester.pump();
+
+    const spinKey = ValueKey('notification-refresh-spin');
+    expect(find.byKey(spinKey), findsOneWidget);
+    double turns() => tester
+        .widget<RotationTransition>(find.byKey(spinKey))
+        .turns
+        .value;
+    final t0 = turns();
+    await tester.pump(const Duration(milliseconds: 300));
+    final t1 = turns();
+    // 300ms ≈ 三分之一个 900ms 周期，角度应明显前进
+    expect((t1 - t0).abs(), greaterThan(0.15));
+
+    native.holdGetState = null;
+    gate.complete();
+    await tester.pumpAndSettle();
+    // 刷新结束后缓停归位，不再继续转
+    expect(turns(), 0.0);
+  });
 }

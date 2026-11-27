@@ -30,6 +30,10 @@ class TasksApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),
+          // 深浅色切换过渡：ThemeData（含 AppPalette 调色板）在 450ms 内渐变，
+          // 背景渐变 / 文字 / 卡片 / 描边一起平滑变色，不会瞬间跳变
+          themeAnimationDuration: const Duration(milliseconds: 450),
+          themeAnimationCurve: Curves.easeInOutCubic,
           themeMode: switch (AppSettings.instance.themeMode) {
             'light' => ThemeMode.light,
             'dark' => ThemeMode.dark,

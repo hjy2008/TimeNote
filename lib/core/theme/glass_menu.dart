@@ -221,14 +221,16 @@ class _GlassMenuState extends State<_GlassMenu>
   }
 
   Widget _body() {
-    final dark = context.isDark;
-    final surface = dark
-        ? const Color(0xF21C2440)
-        : Colors.white.withOpacity(0.96);
-    final border =
-        dark ? Colors.white.withOpacity(0.12) : AppTheme.ink.withOpacity(0.10);
-    final hoverFill =
-        dark ? Colors.white.withOpacity(0.10) : AppTheme.ink.withOpacity(0.06);
+    // 调色板：深浅色切换时菜单颜色跟着主题动画一起渐变
+    final palette = context.palette;
+    final surface = palette.mix(
+        Colors.white.withOpacity(0.96), const Color(0xF21C2440));
+    final border = palette
+        .mix(AppTheme.ink.withOpacity(0.10), Colors.white.withOpacity(0.12));
+    final hoverFill = palette
+        .mix(AppTheme.ink.withOpacity(0.06), Colors.white.withOpacity(0.10));
+    final dividerColor = palette
+        .mix(AppTheme.ink.withOpacity(0.08), Colors.white.withOpacity(0.10));
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -237,7 +239,7 @@ class _GlassMenuState extends State<_GlassMenu>
         border: Border.all(color: border, width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(dark ? 0.42 : 0.18),
+            color: Colors.black.withOpacity(palette.mixD(0.18, 0.42)),
             blurRadius: 24,
             offset: Offset(0, 10),
           ),
@@ -255,9 +257,7 @@ class _GlassMenuState extends State<_GlassMenu>
                   child: Divider(
                       height: GlassMenu.dividerHeight,
                       thickness: 0.7,
-                      color: dark
-                          ? Colors.white.withOpacity(0.10)
-                          : AppTheme.ink.withOpacity(0.08)),
+                      color: dividerColor),
                 ),
               SizedBox(
                 height: GlassMenu.itemHeight,

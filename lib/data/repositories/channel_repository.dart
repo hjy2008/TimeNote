@@ -9,6 +9,11 @@ class ChannelRepository extends ChangeNotifier {
   List<LlmChannel> _channels = const [];
   String? _activeId;
 
+  /// 是否已经从数据库读过一次渠道列表（首屏判断「未配置」时用，避免闪条）
+  bool _loaded = false;
+
+  bool get loaded => _loaded;
+
   ChannelRepository({AppDatabase? db}) : _db = db ?? AppDatabase.instance;
 
   List<LlmChannel> get channels => _channels;
@@ -22,6 +27,7 @@ class ChannelRepository extends ChangeNotifier {
   Future<void> load() async {
     _channels = await _db.allChannels();
     _activeId ??= _channels.isNotEmpty ? _channels.first.id : null;
+    _loaded = true;
     notifyListeners();
   }
 

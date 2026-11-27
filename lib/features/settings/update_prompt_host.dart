@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_settings.dart';
-import '../../data/local/app_database.dart';
 import '../../services/update/update_service.dart';
 import 'update_dialog.dart';
 
 /// 启动自动检查更新的宿主（包在主页外层）。
 ///
-/// 首帧后等几秒静默检查 GitHub Release，24 小时内最多检查一次；
-/// 发现新版本时自动弹出更新弹窗。设置里关掉「自动检查更新」后不再触发，
-/// 用户点了「稍后」的版本也不会再自动打扰。
+/// 固定行为：**每次启动都静默检查一次** GitHub Release——
+/// 没有开关、没有「24 小时内只查一次」的限流；查到新版本就自动弹更新框。
+/// 只有用户点了「稍后」的那个版本不再自动打扰（手动检查仍可看到）。
 class UpdatePromptHost extends StatefulWidget {
   final Widget child;
 
@@ -27,9 +26,6 @@ class UpdatePromptHost extends StatefulWidget {
 }
 
 class _UpdatePromptHostState extends State<UpdatePromptHost> {
-  static const String _lastCheckKey = 'update_last_check';
-  static const Duration _minInterval = Duration(hours: 24);
-
   bool _scheduled = false;
 
   @override
@@ -50,50 +46,24 @@ class _UpdatePromptHostState extends State<UpdatePromptHost> {
   Future<void> _autoCheck() async {
     await Future<void>.delayed(widget.initialDelay);
     if (!mounted) return;
-    if (!AppSettings.instance.autoUpdateCheck) return;
 
     final service = UpdateService.instance;
-    // 用户可能刚好手动点了检查：不要重复请求
+    // 用户可能刚好手动点了检查 / 正在下载：不要重复请求
     if (service.phase != UpdatePhase.idle &&
         service.phase != UpdatePhase.upToDate &&
         service.phase != UpdatePhase.failed) {
       return;
     }
-    if (!await _dueForCheck()) return;
 
     final available = await service.check();
-    if (!mounted) return;
-    if (service.phase == UpdatePhase.upToDate) {
-      await _markChecked();
-      return;
-    }
-    if (!available) return; // 网络失败：不记时间，下次启动重试
-    await _markChecked();
-    if (!mounted || service.dialogOpen) return;
+    if (!mounted || !available) return; // 网络失败：静默，下次启动再查
+    if (service.dialogOpen) return;
 
     final latest = service.release?.version;
     if (latest == null) return;
+    // 同一版本点过「稍后」就不再自动弹，避免反复打扰
     if (AppSettings.instance.skippedUpdateVersion == latest) return;
     await showUpdateDialog(context, auto: true);
-  }
-
-  Future<bool> _dueForCheck() async {
-    try {
-      final raw = await AppDatabase.instance.getSetting(_lastCheckKey);
-      if (raw == null || raw.isEmpty) return true;
-      final last = DateTime.tryParse(raw);
-      if (last == null) return true;
-      return DateTime.now().difference(last) >= _minInterval;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<void> _markChecked() async {
-    try {
-      await AppDatabase.instance
-          .setSetting(_lastCheckKey, DateTime.now().toIso8601String());
-    } catch (_) {}
   }
 
   @override

@@ -10,11 +10,35 @@ import '../../services/update/update_service.dart';
 ///
 /// [auto] = true 表示由启动自动检查触发（此时服务里已经拿到检查结果）；
 /// false 表示用户手动点「检查更新」，弹窗会先自己请求一次。
+///
+/// 打开时带「生长动画」：从 0.84 倍大小带一点回弹地长到原大小 + 淡入，
+/// 阶段之间（检查中 → 发现新版本 → 下载 → 安装）也会淡入淡出并平滑改变高度。
 Future<void> showUpdateDialog(BuildContext context, {bool auto = false}) {
-  return showDialog<void>(
+  return showGeneralDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => UpdateDialog(auto: auto),
+    barrierLabel: '更新弹窗',
+    transitionDuration: const Duration(milliseconds: 340),
+    pageBuilder: (_, __, ___) => UpdateDialog(auto: auto),
+    transitionBuilder: (context, animation, secondaryAnimation, child) {
+      final fade = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      final scale = Tween<double>(begin: 0.84, end: 1).animate(
+        CurvedAnimation(
+          parent: animation,
+          // 轻微过冲：先长到略大再收住，生长更有弹性
+          curve: const Cubic(0.22, 1.16, 0.36, 1),
+          reverseCurve: Curves.easeInCubic,
+        ),
+      );
+      return FadeTransition(
+        opacity: fade,
+        child: ScaleTransition(scale: scale, child: child),
+      );
+    },
   );
 }
 
@@ -119,7 +143,7 @@ class _UpdateDialogState extends State<UpdateDialog>
 
   @override
   Widget build(BuildContext context) {
-    final dark = context.isDark;
+    final palette = context.palette;
     return PopScope(
       canPop: !_svc.isDownloading,
       child: Dialog(
@@ -129,16 +153,12 @@ class _UpdateDialogState extends State<UpdateDialog>
           constraints: const BoxConstraints(maxWidth: 380),
           padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
           decoration: BoxDecoration(
-            color: dark ? const Color(0xFF181B22) : Colors.white,
+            color: palette.sheetFill,
             borderRadius: BorderRadius.circular(26),
-            border: Border.all(
-              color: dark
-                  ? Colors.white.withOpacity(0.10)
-                  : AppTheme.ink.withOpacity(0.08),
-            ),
+            border: Border.all(color: palette.sheetBorder),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(dark ? 0.45 : 0.18),
+                color: palette.sheetShadow,
                 blurRadius: 32,
                 offset: const Offset(0, 12),
               ),
@@ -146,10 +166,38 @@ class _UpdateDialogState extends State<UpdateDialog>
           ),
           child: ListenableBuilder(
             listenable: _svc,
-            builder: (context, _) => Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: _content(context),
+            builder: (context, _) => AnimatedSize(
+              // 阶段切换时弹窗高度平滑生长 / 收缩
+              duration: const Duration(milliseconds: 320),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: AnimatedSwitcher(
+                // 检查中 / 结果 / 下载 / 安装之间淡入 + 轻微放大切换
+                duration: const Duration(milliseconds: 260),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                layoutBuilder: (current, previous) => Stack(
+                  alignment: Alignment.topCenter,
+                  children: [...previous, if (current != null) current],
+                ),
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.92, end: 1)
+                        .animate(animation),
+                    alignment: Alignment.topCenter,
+                    child: child,
+                  ),
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey(_svc.phase),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: _content(context),
+                  ),
+                ),
+              ),
             ),
           ),
         ),

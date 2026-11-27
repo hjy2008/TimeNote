@@ -182,16 +182,10 @@ class _NotificationStatusChipState extends State<NotificationStatusChip>
                   ),
                 ),
                 const SizedBox(width: 8),
-                // 刷新入口：点按小条即刷新；刷新中做一次有限时长旋转反馈
-                AnimatedRotation(
-                  turns: _refreshing ? 0.5 : 0,
-                  duration: const Duration(milliseconds: 400),
-                  curve: Curves.easeOutCubic,
-                  child: Icon(
-                    Icons.refresh_rounded,
-                    size: 14,
-                    color: _refreshing ? _toneColor(tone) : context.fg(0.45),
-                  ),
+                // 刷新入口：点按小条即刷新；刷新期间图标持续旋转
+                _SpinningRefreshIcon(
+                  spinning: _refreshing,
+                  color: _refreshing ? color : context.fg(0.45),
                 ),
               ],
             ),
@@ -200,4 +194,70 @@ class _NotificationStatusChipState extends State<NotificationStatusChip>
       },
     );
   }
+}
+
+/// 小条右侧的刷新图标：刷新中每 0.9 秒转一圈，结束后缓停到整圈位置，
+/// 不会出现「转一半突然跳回去」的顿挫。
+class _SpinningRefreshIcon extends StatefulWidget {
+  final bool spinning;
+  final Color color;
+
+  const _SpinningRefreshIcon({required this.spinning, required this.color});
+
+  @override
+  State<_SpinningRefreshIcon> createState() => _SpinningRefreshIconState();
+}
+
+class _SpinningRefreshIconState extends State<_SpinningRefreshIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.spinning) _spin.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SpinningRefreshIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.spinning == oldWidget.spinning) return;
+    if (widget.spinning) {
+      _spin.repeat();
+    } else {
+      _settle();
+    }
+  }
+
+  /// 停止时把当前角度补到整圈，图标平滑归位
+  Future<void> _settle() async {
+    final from = _spin.value;
+    _spin.stop();
+    _spin.value = from;
+    try {
+      await _spin.animateTo(
+        1,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      if (mounted) _spin.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RotationTransition(
+        key: const ValueKey('notification-refresh-spin'),
+        turns: _spin,
+        child: Icon(Icons.refresh_rounded, size: 14, color: widget.color),
+      );
 }

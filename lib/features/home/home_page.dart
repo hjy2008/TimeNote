@@ -15,7 +15,9 @@ import '../../services/background/message_guard.dart';
 import '../../services/background/notification_pipeline.dart';
 import '../detail/detail_page.dart';
 import '../settings/settings_page.dart';
+import '../trash/trash_page.dart';
 import 'schedule_order.dart';
+import 'widgets/llm_channel_status_chip.dart';
 import 'widgets/notification_status_chip.dart';
 import 'widgets/pinned_section.dart';
 import 'widgets/schedule_card.dart';
@@ -65,6 +67,13 @@ class _HomePageState extends State<HomePage> {
   /// 优先级过滤：null = 全部，否则只看该优先级
   SchedulePriority? _priorityFilter;
 
+  @override
+  void initState() {
+    super.initState();
+    // 预读回收站数量：左下角按钮的角标要显示「回收站里有几条」
+    repository.loadTrash();
+  }
+
   ScheduleRepository get repository => widget.repository;
   ChannelRepository get channelRepository => widget.channelRepository;
   NotificationPipeline? get pipeline => widget.pipeline;
@@ -74,7 +83,9 @@ class _HomePageState extends State<HomePage> {
     return GlassBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: SafeArea(
+        body: Stack(
+          children: [
+            SafeArea(
           bottom: false,
           child: ListenableBuilder(
             // 同时监听设置：滑动方向对调后立刻作用到已挂载的列表卡片
@@ -131,6 +142,15 @@ class _HomePageState extends State<HomePage> {
               );
             },
           ),
+            ),
+            // 左下角：回收站入口（与右下角 AI 按钮同款；角标显示回收站条数）
+            if (!_sheetOpen)
+              Positioned(
+                left: 16,
+                bottom: 16 + MediaQuery.of(context).padding.bottom,
+                child: _glassTrashFab(context),
+              ),
+          ],
         ),
         // 输入面板展开期间隐藏新建按钮（面板就是从它长出来的）
         floatingActionButton:
@@ -413,6 +433,8 @@ class _HomePageState extends State<HomePage> {
             controller: widget.guardController,
             healDelay: widget.guardHealDelay,
           ),
+          // 大模型状态：没有可用渠道时才出现，点按直达「添加渠道」
+          LlmChannelStatusChip(repository: channelRepository),
         ],
       ),
     );
@@ -546,6 +568,54 @@ class _HomePageState extends State<HomePage> {
     setState(() => _manualState = _ManualState.idle);
   }
 
+  /// 左下角回收站按钮：与右下角新建按钮同款玻璃卡，右上角带条数角标
+  Widget _glassTrashFab(BuildContext context) {
+    final count = repository.trashed.length;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        GlassCard(
+          key: const ValueKey('trash-fab'),
+          radius: 22,
+          blur: 18,
+          tint: 0.22,
+          padding: EdgeInsets.all(16),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            Navigator.of(context).push(GlassPageRoute(
+              page: TrashPage(repository: repository),
+            ));
+          },
+          child: Icon(Icons.delete_outline_rounded,
+              color: context.fg(1), size: 24),
+        ),
+        if (count > 0)
+          Positioned(
+            right: -5,
+            top: -5,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              constraints: const BoxConstraints(minWidth: 18),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFF3B30),
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: Colors.white.withOpacity(0.85)),
+              ),
+              child: Text(
+                count > 99 ? '99+' : '$count',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 10.5,
+                    height: 1.4,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _glassFab(BuildContext context) {
     // 主界面右下角：新建入口（卡片样式），AI 输入面板从它长出；
     // 手动分析期间原地变成加载圈，结束后短暂显示 成功绿勾 / 失败红叹号。
@@ -623,20 +693,19 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
 
   @override
   Widget build(BuildContext context) {
-    // 不透明卡片样式
+    // 不透明卡片样式（颜色走调色板，深浅色切换时一起渐变）
+    final palette = context.palette;
     return Container(
       padding: EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: context.isDark ? const Color(0xFF1C2440) : Colors.white,
+        color: palette.panelFill,
         borderRadius: BorderRadius.circular(26),
         border: Border.all(
-            color: context.isDark
-                ? Colors.white.withOpacity(0.12)
-                : AppTheme.ink.withOpacity(0.10)),
+            color: palette.mix(AppTheme.ink.withOpacity(0.10),
+                Colors.white.withOpacity(0.12))),
         boxShadow: [
           BoxShadow(
-            color: Colors.black
-                .withOpacity(context.isDark ? 0.42 : 0.18),
+            color: Colors.black.withOpacity(palette.mixD(0.18, 0.42)),
             blurRadius: 24,
             offset: Offset(0, 10),
           ),

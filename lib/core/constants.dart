@@ -5,7 +5,7 @@ class AppConstants {
   // ── 应用信息 ──
   static const String appName = '时笺';
   /// 发布版本（与 pubspec.yaml 的 version 同步更新；关于页展示用）
-  static const String appVersion = '2.10.1';
+  static const String appVersion = '2.11.0';
 
   // ── 应用更新（GitHub Release + gh-proxy 镜像）──
   /// 应用包名（与 android build.gradle.kts 的 applicationId 一致，用于校验下载的 APK）
@@ -20,6 +20,14 @@ class AppConstants {
   /// 发布页（兜底：下载失败时手动打开）
   static const String releasesPage =
       'https://github.com/$githubRepo/releases/latest';
+  /// 仓库主页（关于页「GitHub 地址」点按打开）
+  static const String repoPage = 'https://github.com/$githubRepo';
+
+  // ── 意见反馈 ──
+  /// 反馈邮箱（关于页「意见反馈」点按自动跳到邮件 App 的写邮件界面）
+  static const String feedbackEmail = 'timenote@hjylock.top';
+  /// 反馈邮件默认标题
+  static const String feedbackSubject = '时笺意见反馈';
   /// 安装包统一命名：tasks-shijian-<version>.apk
   static const String apkAssetPrefix = 'tasks-shijian-';
 

@@ -18,7 +18,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'tasks_flutter.db');
     _db = await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE schedules (
@@ -33,7 +33,8 @@ class AppDatabase {
             confidence REAL,
             priority INTEGER NOT NULL DEFAULT 0,
             completed INTEGER NOT NULL DEFAULT 0,
-            created_at INTEGER
+            created_at INTEGER,
+            deleted_at INTEGER
           )
         ''');
         await db.execute(
@@ -74,6 +75,15 @@ class AppDatabase {
           }
           await db.execute('UPDATE schedules SET priority = 0');
         }
+        if (oldV < 5) {
+          // 回收站：软删除（deleted_at 非空 = 在回收站里，可恢复 / 永久删除）
+          final cols = await db.rawQuery('PRAGMA table_info(schedules)');
+          final hasDeletedAt = cols.any((c) => c['name'] == 'deleted_at');
+          if (!hasDeletedAt) {
+            await db.execute(
+                'ALTER TABLE schedules ADD COLUMN deleted_at INTEGER');
+          }
+        }
       },
     );
     return _db!;
@@ -86,13 +96,47 @@ class AppDatabase {
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  /// 主页列表：只取没进回收站的日程
   Future<List<ScheduleItem>> allSchedules() async {
     final d = await db;
-    final rows = await d.query('schedules',
-        orderBy: 'COALESCE(start_time, created_at) ASC');
+    final rows = await d.query(
+      'schedules',
+      where: 'deleted_at IS NULL',
+      orderBy: 'COALESCE(start_time, created_at) ASC',
+    );
     return rows.map(ScheduleItem.fromMap).toList();
   }
 
+  /// 回收站：最近删除的排前面
+  Future<List<ScheduleItem>> trashedSchedules() async {
+    final d = await db;
+    final rows = await d.query(
+      'schedules',
+      where: 'deleted_at IS NOT NULL',
+      orderBy: 'deleted_at DESC',
+    );
+    return rows.map(ScheduleItem.fromMap).toList();
+  }
+
+  /// 软删除：进回收站
+  Future<void> softDeleteSchedule(String id) async {
+    final d = await db;
+    await d.update(
+      'schedules',
+      {'deleted_at': DateTime.now().millisecondsSinceEpoch},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// 从回收站恢复
+  Future<void> restoreSchedule(String id) async {
+    final d = await db;
+    await d.update('schedules', {'deleted_at': null},
+        where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// 永久删除
   Future<void> deleteSchedule(String id) async {
     final d = await db;
     await d.delete('schedules', where: 'id = ?', whereArgs: [id]);
