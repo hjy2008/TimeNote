@@ -192,6 +192,7 @@ class _HomePageState extends State<HomePage> {
       children.add(FadeSlideIn(
         delay: Duration(milliseconds: 60 + (index * 45).clamp(0, 400)),
         child: ScheduleCard(
+          key: ValueKey('card-${item.id}'),
           item: item,
           onTap: () => Navigator.of(context).push(
             GlassPageRoute(page: DetailPage(item: item)),

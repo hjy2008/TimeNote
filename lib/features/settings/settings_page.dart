@@ -302,8 +302,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     SizedBox(height: 6),
                     Text(
                       swap
-                          ? '当前：左滑删除 · 右滑标记完成'
-                          : '当前：左滑标记完成 · 右滑删除',
+                          ? '当前：右滑露出「删除」 · 左滑标记完成'
+                          : '当前：左滑露出「删除」 · 右滑标记完成',
                       style: TextStyle(
                           fontSize: 12.5,
                           height: 1.5,
