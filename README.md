@@ -284,7 +284,7 @@ git push github master:main
   与 `android/key.properties`。
 
 > ⚠️ **历史说明（2026-11-28）**：本仓库历史已用 `git filter-repo` 清洗，移除了曾随早期提交公开的本地文档
-> `sop.md`（含本机路径/口令）以及旧版 README 的「模型转换与验证结论」章节，全部 commit 哈希已重写。**旧的 clone / 本地副本需要重新 clone**，
+> `sop.md`（含本机路径/口令）以及旧版 README 中关于模型导出与验证的章节，全部 commit 哈希已重写。**旧的 clone / 本地副本需要重新 clone**，
 > 或执行 `git fetch --force github && git reset --hard github/main`。GitHub 仍可能缓存旧 commit（按 SHA 可短期访问），
 > 需要绝对清除可向 GitHub Support 提交请求。
 
