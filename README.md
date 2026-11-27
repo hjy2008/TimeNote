@@ -3,7 +3,7 @@
 > 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 卡片式界面呈现。
 > 全流程低功耗：最耗电的大模型只在「确实是日程」时被调用，本地判定单条仅约 6ms。
 
-> **当前版本：2.3.0**（`2.3.0+5`）。
+> **当前版本：2.4.0**（`2.4.0+6`）。
 > **版本规则**：每新增一个功能，次版本号（第二位）+1（如 2.1.0 → 2.2.0）；每修复一个 bug，修订号（第三位）+1（如 2.1.0 → 2.1.1）；同时有功能与修复时按功能走次版本号；`+` 后的构建号每次发版 +1。
 
 <p align="center">
@@ -88,9 +88,11 @@ tasks-flutter/
 │   │   ├── llm/
 │   │   │   ├── llm_client.dart              # ★多协议客户端(OpenAI/Anthropic/Responses)
 │   │   │   └── schedule_extractor.dart      # Tier3 抽取
-│   │   └── background/
-│   │       ├── notification_bridge.dart     # 原生↔Dart 通道
-│   │       └── notification_pipeline.dart   # ★编排：判定即提取
+│   │   ├── background/
+│   │   │   ├── notification_bridge.dart     # 原生↔Dart 通道
+│   │   │   └── notification_pipeline.dart   # ★编排：判定即提取
+│   │   └── notifications/
+│   │       └── schedule_notifier.dart       # ★成功添加日程通知（含优先级按钮）
 │   └── features/
 │       ├── home/home_page.dart              # 时间线主页（错峰入场动画）
 │       ├── home/schedule_order.dart         # ★置顶选择 + 完成/优先级过滤（纯函数）
@@ -120,6 +122,7 @@ tasks-flutter/
 │   ├── schedule_order_test.dart             # ★置顶选择 / 过滤纯函数单测
 │   ├── priority_ui_test.dart                # ★优先级颜色 / 过滤器 / 置顶联动
 │   ├── pinned_animation_test.dart           # ★置顶切换动画回归
+│   ├── schedule_notifier_test.dart          # ★成功添加日程通知 / 优先级按钮
 │   └── support/test_fakes.dart              # 测试假仓库 / 测试窗口工具
 └── tools/
     ├── export_onnx.py                       # 模型导出 + 数值验证
@@ -172,6 +175,7 @@ tasks-flutter/
 - **列表滑动操作（SwipeActions）**：右滑露出绿色「标记完成 / 取消完成」条、过阈值松手切换（触觉反馈 + 卡片弹性回弹）；左滑露出红色「删除」条、过阈值松手滑出淡出 + 高度收缩补位后删除。拖动 1:1 跟手、超过条宽带阻尼、未过阈值回弹、快速轻甩可触发；点击已展开的行先归位；操作条只画在卡片让出的空隙里，避免半透明卡片透出底色。两侧动作可在 **设置 → 滑动操作** 整体对调（右滑完成 / 左滑完成），SQLite 持久化、即时生效。
 - **AI 输入面板生长动画**：点击右下角新建按钮，输入面板从按钮的矩形**长出**——裁剪区域从按钮矩形插值生长到整个面板（圆角同步放大），内容淡入 + 轻微放大，关闭时反向收回按钮。
 - **分析按钮状态动画**：面板「分析并添加」提交后，右下角按钮原地转圈（加载）；分析成功变绿色对勾（弹性放大落定），失败变红色叹号（放大 + 左右轻抖），1.6s 后恢复新建图标。结果只通过按钮 + 震动反馈，不弹底部提示条。
+- **成功添加日程通知**：日程成功落库后发一条系统通知——标题固定「成功添加日程」，正文列出该日程的**标题 / 时间 / 地点**（展开可见完整三行），下面带「紧急 / 中等 / 一般」三个按钮，一点就改优先级。点按钮**不会拉起 App**：优先级先写进原生队列，App 运行中立即生效、没运行则下次启动补上；Android 13+ 首次发送会自动申请通知权限，授予后把刚才那条补发出去。
 - **平滑过渡**：`GlassPageRoute` 页面转场（淡入+上滑+微缩放+纵深）、`FadeSlideIn` 卡片错峰入场。
 - **主题切换**：设置 → 外观 → 浅色 / 深色 / 跟随系统，SQLite 持久化、即时生效。
 
@@ -202,6 +206,7 @@ flutter run --dart-define=LLM_API_KEY=            # 不注入也行，先在 App
 
 首次启动后：进入系统「设置 → 通知 → 通知使用权」为本 App 授权（或点设置页「去授权」），
 再在 App 设置里添加一个大模型渠道，即可开始识别通知。
+首次成功添加日程时会请求「通知」权限（Android 13+），用于「成功添加日程」提醒与优先级按钮。
 
 ### 7.3 模型（已随仓库提供）
 
@@ -219,7 +224,7 @@ python tools/verify_onnx.py        # 独立验证
 
 ```bash
 flutter analyze          # 要求 error 数为 0（info/warning 不阻塞）
-flutter test             # 分词器 / 手势 / 浮层样式 / 手动输入 / 置顶 / 优先级 / 置顶动画 共 37 例
+flutter test             # 分词器 / 手势 / 浮层 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 共 43 例
 ```
 
 > Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
@@ -240,6 +245,7 @@ flutter test             # 分词器 / 手势 / 浮层样式 / 手动输入 / �
 
 ## 8.5 更新日志（近期 git 变更）
 
+- **成功添加日程通知 + 通知内设优先级**（2.4.0）：`ScheduleRepository.add` 落库成功后经 `ScheduleNotifier`（MethodChannel `tasks_flutter/notification_methods`）让 MainActivity 发系统通知——标题「成功添加日程」，正文 `标题 · 时间 · 地点`（BigText 展开为三行），带「紧急 / 中等 / 一般」三个按钮。按钮由 `PriorityActionReceiver`（不拉起 App）写入 `PendingPriorityStore`（SharedPreferences，同日程只留最后一次），App 运行中经广播 → `onPriorityAction` → `applyPending()` 立即刷新；没运行则 `main()` 启动时补上。Android 13+ 首次发送自动申请 `POST_NOTIFICATIONS`，`onRequestPermissionsResult` 授予后回调补发。新增 `test/schedule_notifier_test.dart`（6 例），APK 内已核验 receiver / 小图标资源 / dex 字符串。
 - **置顶切换动画**（2.3.0）：新增 `home/widgets/pinned_section.dart`——「最近」置顶换人时用 `AnimatedSwitcher` 做交叉过渡（新卡从上方轻落 + 淡入放大，旧卡淡出收缩，360ms），高度变化交给 `AnimatedSize`；「最近」的闪电图标做一次 sin 波形脉冲、文字闪蓝色微光。首页 `_buildGroups` 抽出 `buildCard()`，置顶卡片改由 `PinnedSection` 渲染；新增 `pinned_animation_test.dart`（切换中两卡共存、动画后只剩新置顶、图标脉冲、置顶不变不触发），测试公共假仓库抽到 `test/support/test_fakes.dart`。
 - **置顶只选未完成 + 优先级体系**（2.2.0）：①「最近」置顶改为从**未完成**里选距今天最近的一条，距离相同按接收时间先后；完成后自动顺延、取消完成恢复，完成状态一变立即重算。逻辑抽成纯函数 `features/home/schedule_order.dart`（`pickPinned` / `filterSchedules`），新增 `schedule_order_test.dart`。②每条日程新增三档优先级：紧急（红）/ 中等（黄）/ 一般（蓝，默认）；颜色统一走 `core/theme/priority_style.dart`，体现在卡片左侧图标；识别出的日程一律默认「一般」，LLM 提示词里已去掉 priority 字段。③过滤器新增第二行优先级维度（可叠加完成状态，再点取消）；详情页三档选择器 + 卡片长按菜单「设为紧急/中等/一般」。`schedules.priority` 落库（DB 版本 3→4，迁移把旧数据统一设为「一般」并补列兜底）。新增 `priority_ui_test.dart`（颜色/过滤/置顶联动/详情页/长按菜单）。
 - **修复**：`GlassMenu` 计算菜单高度时没算分隔线（6 项菜单溢出 5px，3 项也差 2px），改为 `heightFor(count)` 计入 `dividerHeight`，高亮命中用同一 stride 计算。

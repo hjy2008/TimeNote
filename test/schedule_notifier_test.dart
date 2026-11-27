@@ -1,0 +1,175 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tasks_flutter/data/models/schedule_item.dart';
+import 'package:tasks_flutter/services/notifications/schedule_notifier.dart';
+
+/// 「成功添加日程」通知的 Dart 侧行为：
+/// - 通知参数包含日程 id / 标题 / 时间 / 地点
+/// - 发不出去（无权限）时自动申请一次通知权限
+/// - 通知按钮写入的优先级队列会被 applyPending 应用
+/// - 原生回调（App 运行中点了按钮）会立刻消费队列
+
+const MethodChannel _channel =
+    MethodChannel('tasks_flutter/notification_methods');
+const StandardMethodCodec _codec = StandardMethodCodec();
+
+ScheduleItem _item() => ScheduleItem(
+      id: 'sched-1',
+      title: '饺子文化节',
+      startTime: DateTime(2026, 12, 18, 19, 0),
+      location: '鸿博园三楼',
+      sourceApp: '微信',
+      rawText: '12月18日 19:00 饺子文化节 鸿博园三楼',
+      confidence: 1,
+      createdAt: DateTime(2026, 11, 27, 22, 0),
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Future<Object?> Function(MethodCall call) mockHandler;
+
+  TestDefaultBinaryMessenger messenger() =>
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  setUp(() {
+    ScheduleNotifier.instance.debugReset();
+    mockHandler = (call) async => null;
+    messenger().setMockMethodCallHandler(_channel, (call) => mockHandler(call));
+  });
+
+  tearDown(() {
+    messenger().setMockMethodCallHandler(_channel, null);
+    ScheduleNotifier.instance.debugReset();
+  });
+
+  test('添加成功后发送通知，参数带上 id / 标题 / 时间 / 地点', () async {
+    MethodCall? captured;
+    mockHandler = (call) async {
+      captured = call;
+      return true;
+    };
+
+    await ScheduleNotifier.instance.notifyAdded(_item());
+
+    expect(captured, isNotNull);
+    expect(captured!.method, 'showScheduleAdded');
+    final args = captured!.arguments as Map;
+    expect(args['id'], 'sched-1');
+    expect(args['title'], '饺子文化节');
+    expect(args['time'], contains('12月18日'));
+    expect(args['time'], contains('19:00'));
+    expect(args['location'], '鸿博园三楼');
+  });
+
+  test('没有地点时传空串（原生显示「未填写」）', () async {
+    Map? args;
+    mockHandler = (call) async {
+      args = call.arguments as Map?;
+      return true;
+    };
+
+    final noLocation = ScheduleItem(
+      id: 'sched-2',
+      title: '项目评审',
+      sourceApp: '手动输入',
+      rawText: '明天下午三点开项目评审会',
+      confidence: 1,
+      createdAt: DateTime(2026, 11, 27, 22, 0),
+    );
+    await ScheduleNotifier.instance.notifyAdded(noLocation);
+
+    expect(args?['location'], '');
+    expect(args?['time'], '时间待定');
+  });
+
+  test('通知发不出去时只自动申请一次权限', () async {
+    var requestCount = 0;
+    mockHandler = (call) async {
+      if (call.method == 'showScheduleAdded') return false;
+      if (call.method == 'requestNotificationPermission') {
+        requestCount++;
+        return false;
+      }
+      return null;
+    };
+
+    await ScheduleNotifier.instance.notifyAdded(_item());
+    await ScheduleNotifier.instance.notifyAdded(_item());
+
+    expect(requestCount, 1);
+  });
+
+  test('applyPending 应用通知按钮写入的优先级（并支持多档）', () async {
+    final applied = <String, SchedulePriority>{};
+    ScheduleNotifier.instance.attach(
+      onSetPriority: (id, priority) async => applied[id] = priority,
+    );
+    mockHandler = (call) async {
+      if (call.method == 'consumePendingPriorityActions') {
+        return <Map<Object?, Object?>>[
+          {'id': 'a', 'priority': 2},
+          {'id': 'b', 'priority': 0},
+          {'id': 'bad', 'priority': 99},
+        ];
+      }
+      return null;
+    };
+
+    await ScheduleNotifier.instance.applyPending();
+
+    expect(applied.length, 2, reason: '非法 index 应被丢弃');
+    expect(applied['a'], SchedulePriority.high);
+    expect(applied['b'], SchedulePriority.low);
+  });
+
+  test('通知权限刚授予 → 补发刚才没发出去的那条通知', () async {
+    ScheduleNotifier.instance.attach(onSetPriority: (id, priority) async {});
+    final posted = <MethodCall>[];
+    mockHandler = (call) async {
+      if (call.method == 'showScheduleAdded') {
+        posted.add(call);
+        return posted.length > 1; // 第一次无权限失败，授予后补发成功
+      }
+      if (call.method == 'requestNotificationPermission') return false;
+      return null;
+    };
+
+    await ScheduleNotifier.instance.notifyAdded(_item());
+    await messenger().handlePlatformMessage(
+      _channel.name,
+      _codec.encodeMethodCall(
+          const MethodCall('onNotificationPermissionGranted')),
+      (_) {},
+    );
+    await pumpEventQueue();
+
+    expect(posted.length, 2, reason: '权限授予后应补发一次');
+    expect((posted.last.arguments as Map)['id'], 'sched-1');
+  });
+
+  test('App 运行中收到原生回调 → 立刻消费队列', () async {
+    final applied = <String, SchedulePriority>{};
+    ScheduleNotifier.instance.attach(
+      onSetPriority: (id, priority) async => applied[id] = priority,
+    );
+    mockHandler = (call) async {
+      if (call.method == 'consumePendingPriorityActions') {
+        return <Map<Object?, Object?>>[
+          {'id': 'x', 'priority': 1},
+        ];
+      }
+      return null;
+    };
+
+    // 模拟原生 MainActivity 的 invokeMethod("onPriorityAction")
+    await messenger().handlePlatformMessage(
+      _channel.name,
+      _codec.encodeMethodCall(const MethodCall('onPriorityAction')),
+      (_) {},
+    );
+    await pumpEventQueue();
+
+    expect(applied['x'], SchedulePriority.medium);
+  });
+}

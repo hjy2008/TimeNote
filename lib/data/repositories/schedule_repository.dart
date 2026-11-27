@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../services/notifications/schedule_notifier.dart';
 import '../local/app_database.dart';
 import '../models/schedule_item.dart';
 
@@ -35,6 +36,8 @@ class ScheduleRepository extends ChangeNotifier {
         : item;
     await _db.insertSchedule(fixed);
     await load();
+    // 成功落库 → 发系统通知（标题「成功添加日程」，带 紧急/中等/一般 三个按钮）
+    await ScheduleNotifier.instance.notifyAdded(fixed);
   }
 
   Future<void> remove(String id) async {

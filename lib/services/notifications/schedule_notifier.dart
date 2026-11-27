@@ -1,0 +1,127 @@
+import 'package:flutter/services.dart';
+
+import '../../data/models/schedule_item.dart';
+
+/// 「成功添加日程」系统通知（含 紧急 / 中等 / 一般 三个按钮）。
+///
+/// 原生侧（MainActivity）负责发通知：标题固定「成功添加日程」，正文列
+/// 标题 / 时间 / 地点；点按钮不会拉起 App，而是把 {日程 id → 优先级} 写进
+/// 原生队列 [PendingPriorityStore]。
+///
+/// Dart 侧两条路径消费这个队列：
+/// 1. App 正在运行：原生发广播 → MainActivity 回调 `onPriorityAction` → 这里立刻
+///    `applyPending()`，仓库刷新后列表即时变色；
+/// 2. App 没在运行：下次启动时 [applyPending] 统一补上。
+class ScheduleNotifier {
+  ScheduleNotifier._();
+  static final ScheduleNotifier instance = ScheduleNotifier._();
+
+  static const MethodChannel _channel =
+      MethodChannel('tasks_flutter/notification_methods');
+
+  /// 原生回调：按钮点选后写入队列，通知 Dart 消费
+  static const String _onPriorityActionMethod = 'onPriorityAction';
+
+  /// 原生回调：通知权限刚授予（补发上一条没发出去的通知）
+  static const String _onGrantedMethod = 'onNotificationPermissionGranted';
+
+  Future<void> Function(String id, SchedulePriority priority)? _onPriority;
+
+  /// 每次启动只自动申请一次通知权限，避免反复弹窗
+  bool _permissionAsked = false;
+
+  /// 最近一次添加的日程：权限刚授予时用它补发通知
+  ScheduleItem? _lastAdded;
+
+  /// 绑定「应用优先级」动作（通常是 ScheduleRepository.setPriority）
+  void attach({
+    required Future<void> Function(String id, SchedulePriority priority)
+        onSetPriority,
+  }) {
+    _onPriority = onSetPriority;
+    _channel.setMethodCallHandler(_handlePlatformCall);
+  }
+
+  Future<Object?> _handlePlatformCall(MethodCall call) async {
+    if (call.method == _onPriorityActionMethod) {
+      await applyPending();
+    } else if (call.method == _onGrantedMethod) {
+      // 用户刚点「允许」：把刚才因为没权限而没弹出的那条补发一次
+      final last = _lastAdded;
+      if (last != null) await _post(last);
+    }
+    return null;
+  }
+
+  /// 落库成功后发通知。失败（无权限 / 非 Android 平台）时静默，并在
+  /// 无权限时自动申请一次通知权限。
+  Future<void> notifyAdded(ScheduleItem item) async {
+    _lastAdded = item;
+    try {
+      final shown = await _post(item);
+      if (shown != true) await _requestPermissionOnce();
+    } on MissingPluginException {
+      // 测试 / 非 Android 环境：没有原生实现，忽略
+    } catch (_) {
+      // 通知失败不应影响添加日程本身
+    }
+  }
+
+  /// 调原生发通知，返回是否真的发出（null = 通道不可用）
+  Future<bool?> _post(ScheduleItem item) async {
+    return _channel.invokeMethod<bool>('showScheduleAdded', {
+      'id': item.id,
+      'title': item.title,
+      'time': item.timeLabel,
+      'location': item.location ?? '',
+    });
+  }
+
+  Future<void> _requestPermissionOnce() async {
+    if (_permissionAsked) return;
+    _permissionAsked = true;
+    try {
+      await _channel.invokeMethod<bool>('requestNotificationPermission');
+    } on MissingPluginException {
+      // 忽略
+    } catch (_) {
+      // 忽略
+    }
+  }
+
+  /// 取走原生队列里由通知按钮写入的优先级并应用（应用后队列清空）
+  Future<void> applyPending() async {
+    final onSetPriority = _onPriority;
+    if (onSetPriority == null) return;
+    try {
+      final pending = await _channel
+          .invokeListMethod<Map<Object?, Object?>>('consumePendingPriorityActions');
+      if (pending == null) return;
+      for (final entry in pending) {
+        final id = entry['id'];
+        final priority = _priorityFromIndex(entry['priority']);
+        if (id is! String || id.isEmpty || priority == null) continue;
+        await onSetPriority(id, priority);
+      }
+    } on MissingPluginException {
+      // 测试 / 非 Android 环境
+    } catch (_) {
+      // 队列消费失败不阻塞启动
+    }
+  }
+
+  /// 原生 index 与 [SchedulePriority] 的 index 对齐（low=0 / medium=1 / high=2）
+  static SchedulePriority? _priorityFromIndex(Object? value) {
+    final i = (value as num?)?.toInt();
+    if (i == null || i < 0 || i >= SchedulePriority.values.length) return null;
+    return SchedulePriority.values[i];
+  }
+
+  /// 测试用：重置单例状态与平台回调
+  void debugReset() {
+    _permissionAsked = false;
+    _lastAdded = null;
+    _onPriority = null;
+    _channel.setMethodCallHandler(null);
+  }
+}
