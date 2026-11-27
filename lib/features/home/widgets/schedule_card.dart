@@ -100,8 +100,8 @@ class _ScheduleCardState extends State<ScheduleCard>
         destructive: true,
         onTap: () => widget.onDelete?.call());
 
-    // 左滑删除交互（设置里可对调删除侧）
-    final deleteOnLeft = !AppSettings.instance.swipeSwap;
+    // 滑动操作（设置里可对调）：默认 左滑标记完成 / 右滑删除
+    final deleteOnLeft = AppSettings.instance.swipeSwap;
 
     // RepaintBoundary：列表滚动时平移已光栅化的卡片，不再整卡重绘
     return RepaintBoundary(

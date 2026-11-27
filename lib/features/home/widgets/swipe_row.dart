@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// 左滑删除行（Swipe to Delete）
+/// 列表滑动操作行（全新重写）
 ///
-/// · 跟手拖动：行随手指向左移动，右侧露出红色「删除」按钮
-/// · 拖动 ≥ 80px 松手：吸附停在展开位置（300ms easeOut）
-/// · 拖动 < 80px 松手：弹回原位（300ms easeOut）
-/// · 拖动 ≥ 行宽一半松手：直接删除——行向左滑出并淡出，高度收缩到 0，
+/// 交互（默认方向，设置里可整体对调）：
+/// · 左滑：右侧露出绿色「标记完成 / 取消完成」条，松手 ≥ 60px 切换并回弹
+/// · 右滑：左侧露出红色「删除」条；≥ 80px 松手吸附展开，过半行宽或快速
+///   滑动松手直接删除；展开时点「删除」执行删除动画
+/// · 露出条只画在卡片让开的区域上——卡片是半透明玻璃卡，操作层画满整行
+///   会透过卡片常显（曾经的真实 bug）
+/// · 删除动画：0~0.55 向删除侧滑出 + 淡出，0.55~1 高度收缩到 0，
 ///   下方行平滑上移补位
-/// · 反方向（默认向右）轻滑：标记 / 取消完成，随后自动回位
-/// · 展开状态下点「删除」按钮同样执行删除动画
 class SwipeRow extends StatefulWidget {
   final Widget child;
   final VoidCallback onDelete;
@@ -17,10 +18,10 @@ class SwipeRow extends StatefulWidget {
   final bool completed;
   final VoidCallback? onTap;
 
-  /// true（默认）：左滑露出删除按钮；false：右滑露出删除按钮
+  /// true（默认）：右滑露出删除条；false（对调）：左滑露出删除条
   final bool deleteOnLeft;
 
-  /// 露出的操作区宽度
+  /// 露出的操作条宽度（完成侧拖动上限也是它）
   final double actionWidth;
 
   const SwipeRow({
@@ -30,7 +31,7 @@ class SwipeRow extends StatefulWidget {
     this.onToggleDone,
     this.completed = false,
     this.onTap,
-    this.deleteOnLeft = true,
+    this.deleteOnLeft = false,
     this.actionWidth = 88,
   });
 
@@ -41,10 +42,11 @@ class SwipeRow extends StatefulWidget {
 class _SwipeRowState extends State<SwipeRow> with TickerProviderStateMixin {
   double _dx = 0; // 当前位移（负 = 向左）
   double _width = 0; // 行宽
-  bool _open = false; // 是否吸附展开
+  bool _open = false; // 删除条吸附展开
   bool _deleting = false;
 
-  static const double _snapThreshold = 80;
+  static const double _deleteSnap = 80; // 吸附展开阈值
+  static const double _doneTrigger = 60; // 切换完成阈值
 
   late final AnimationController _settle;
   late final AnimationController _exit;
@@ -68,6 +70,7 @@ class _SwipeRowState extends State<SwipeRow> with TickerProviderStateMixin {
     super.dispose();
   }
 
+  /// 删除方向的位移系数：默认右滑删除（+1），对调后左滑删除（-1）
   double get _deleteDir => widget.deleteOnLeft ? -1.0 : 1.0;
 
   void _animateTo(double target) {
@@ -95,7 +98,7 @@ class _SwipeRowState extends State<SwipeRow> with TickerProviderStateMixin {
     setState(() {
       _open = false;
       _dx += d.delta.dx;
-      // 删除侧最多拖到整行宽（超过一半即可松手删除）；反方向最多露出一个操作位宽
+      // 删除侧最多拖到整行宽（过半松手即可删除）；完成侧最多一个操作条宽
       if (widget.deleteOnLeft) {
         _dx = _dx.clamp(-_width - 1, widget.actionWidth);
       } else {
@@ -106,23 +109,24 @@ class _SwipeRowState extends State<SwipeRow> with TickerProviderStateMixin {
 
   void _onDragEnd(DragEndDetails d) {
     if (_deleting) return;
-    final dist = _dx * _deleteDir; // >0 表示朝删除方向
+    final dist = _dx * _deleteDir; // >0 朝删除方向
     final velocity = d.velocity.pixelsPerSecond.dx * _deleteDir;
 
-    // 朝删除方向
+    // 删除方向：过半行宽或快速滑动 → 直接删除
     if (dist >= _width / 2 || velocity > 900) {
       _startDelete();
       return;
     }
-    if (dist >= _snapThreshold) {
+    // 达到吸附阈值 → 停在展开位置
+    if (dist >= _deleteSnap) {
       setState(() => _open = true);
       HapticFeedback.selectionClick();
       _animateTo(_deleteDir * widget.actionWidth);
       return;
     }
-    // 反方向：完成 / 取消完成
+    // 完成方向：达到阈值 → 切换完成并回弹
     final doneDist = -dist;
-    if (doneDist >= 60 && widget.onToggleDone != null) {
+    if (doneDist >= _doneTrigger && widget.onToggleDone != null) {
       HapticFeedback.mediumImpact();
       widget.onToggleDone!();
       _animateTo(0);
@@ -160,46 +164,38 @@ class _SwipeRowState extends State<SwipeRow> with TickerProviderStateMixin {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: _startDelete,
-      child: Container(
-        width: widget.actionWidth,
-        alignment: Alignment.center,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.delete_outline_rounded, size: 19, color: Colors.white),
-            SizedBox(width: 6),
-            Text('删除',
-                style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white)),
-          ],
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.delete_outline_rounded, size: 19, color: Colors.white),
+          SizedBox(width: 6),
+          Text('删除',
+              style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white)),
+        ],
       ),
     );
   }
 
   Widget _doneAction() {
-    return Container(
-      width: widget.actionWidth,
-      alignment: Alignment.center,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-              widget.completed
-                  ? Icons.undo_rounded
-                  : Icons.check_circle_outline_rounded,
-              size: 19,
-              color: Color(0xFF00C2A8)),
-          SizedBox(width: 6),
-          Text(widget.completed ? '取消完成' : '标记完成',
-              style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF00C2A8))),
-        ],
-      ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+            widget.completed
+                ? Icons.undo_rounded
+                : Icons.check_circle_outline_rounded,
+            size: 19,
+            color: Colors.white),
+        SizedBox(width: 6),
+        Text(widget.completed ? '取消完成' : '标记完成',
+            style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white)),
+      ],
     );
   }
 
@@ -224,15 +220,15 @@ class _SwipeRowState extends State<SwipeRow> with TickerProviderStateMixin {
           final opacity = (1 - slideP * 0.95).clamp(0.0, 1.0);
           final heightFactor = (1 - collapseP).clamp(0.0, 1.0);
 
-          // 露出条宽度：只画在卡片让出来的区域上。
-          // 卡片是半透明玻璃卡，操作层画满整行会透过卡片常显（未滑动也发红）。
-          // 删除动画期间整行铺满（卡片滑出后仍保持完整红色背景）。
+          // 露出条宽度：只画在卡片让出来的区域上，且永不越过操作条宽度
           final deleteDist = _deleting
               ? _width
               : (dx * _deleteDir).clamp(0.0, _width);
-          final doneDist =
-              _deleting ? 0.0 : (-dx * _deleteDir).clamp(0.0, _width);
+          final doneDist = _deleting
+              ? 0.0
+              : (-dx * _deleteDir).clamp(0.0, widget.actionWidth);
 
+          /// 露出条：贴删除侧（红色）或完成侧（绿色），圆角对齐卡片
           Widget actionStrip({
             required double width,
             required Color color,
@@ -266,12 +262,11 @@ class _SwipeRowState extends State<SwipeRow> with TickerProviderStateMixin {
                 opacity: opacity,
                 child: Stack(
                   children: [
-                    // 背景操作区：删除（红） + 完成（绿），各占一条露出条
-                    // 完成侧沿用旧版样式：红色底 + 绿色「标记完成」图标文字
+                    // 背景操作条：右滑红「删除」，左滑绿「标记完成」
                     if (doneDist > 0)
                       actionStrip(
                         width: doneDist,
-                        color: const Color(0xFFFF3B30),
+                        color: const Color(0xFF00C2A8),
                         action: _doneAction(),
                         onRight: _deleteDir > 0,
                       ),
