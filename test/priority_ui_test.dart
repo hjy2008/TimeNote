@@ -2,11 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tasks_flutter/core/theme/priority_style.dart';
 import 'package:tasks_flutter/data/models/schedule_item.dart';
-import 'package:tasks_flutter/data/repositories/channel_repository.dart';
-import 'package:tasks_flutter/data/repositories/schedule_repository.dart';
 import 'package:tasks_flutter/features/detail/detail_page.dart';
-import 'package:tasks_flutter/features/home/home_page.dart';
 import 'package:tasks_flutter/features/home/widgets/schedule_card.dart';
+
+import 'support/test_fakes.dart';
 
 /// 优先级功能 + 置顶联动：
 /// - 识别出的日程默认「一般（蓝）」
@@ -14,81 +13,6 @@ import 'package:tasks_flutter/features/home/widgets/schedule_card.dart';
 /// - 过滤器新增优先级维度
 /// - 置顶跳过已完成；完成 / 取消完成即时切换置顶
 /// - 详情页与长按菜单都能改优先级
-
-/// 假仓库：只维护内存列表，不碰 SQLite（widget 测试无需 path_provider）
-class FakeScheduleRepository extends ScheduleRepository {
-  FakeScheduleRepository(List<ScheduleItem> items) : _list = items;
-  List<ScheduleItem> _list;
-
-  @override
-  List<ScheduleItem> get items => _list;
-
-  @override
-  Future<void> load() async {}
-
-  @override
-  Future<void> add(ScheduleItem item) async {
-    _list = [..._list, item];
-    notifyListeners();
-  }
-
-  @override
-  Future<void> remove(String id) async {
-    _list = _list.where((e) => e.id != id).toList();
-    notifyListeners();
-  }
-
-  @override
-  Future<void> setCompleted(String id, bool completed) async {
-    _list = _list
-        .map((e) => e.id == id ? e.copyWith(completed: completed) : e)
-        .toList();
-    notifyListeners();
-  }
-
-  @override
-  Future<void> setPriority(String id, SchedulePriority priority) async {
-    _list = _list
-        .map((e) => e.id == id ? e.copyWith(priority: priority) : e)
-        .toList();
-    notifyListeners();
-  }
-}
-
-ScheduleItem makeItem(
-  String id, {
-  DateTime? start,
-  DateTime? created,
-  bool completed = false,
-  SchedulePriority priority = SchedulePriority.low,
-}) {
-  return ScheduleItem(
-    id: id,
-    title: id,
-    startTime: start ?? DateTime.now(),
-    sourceApp: '微信',
-    rawText: id,
-    confidence: 1,
-    createdAt: created ?? DateTime.now(),
-    completed: completed,
-    priority: priority,
-  );
-}
-
-List<String> cardIds(WidgetTester tester) => tester
-    .widgetList<ScheduleCard>(find.byType(ScheduleCard))
-    .map((c) => c.item.id)
-    .toList();
-
-Future<void> pumpHome(WidgetTester tester, ScheduleRepository repo) async {
-  tester.view.physicalSize = const Size(440, 1700);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
-  await tester.pumpWidget(MaterialApp(
-    home: HomePage(repository: repo, channelRepository: ChannelRepository()),
-  ));
-  await tester.pumpAndSettle();
-}
 
 void main() {
   group('默认优先级', () {

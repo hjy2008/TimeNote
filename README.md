@@ -3,7 +3,7 @@
 > 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 卡片式界面呈现。
 > 全流程低功耗：最耗电的大模型只在「确实是日程」时被调用，本地判定单条仅约 6ms。
 
-> **当前版本：2.2.0**（`2.2.0+4`）。
+> **当前版本：2.3.0**（`2.3.0+5`）。
 > **版本规则**：每新增一个功能，次版本号（第二位）+1（如 2.1.0 → 2.2.0）；每修复一个 bug，修订号（第三位）+1（如 2.1.0 → 2.1.1）；同时有功能与修复时按功能走次版本号；`+` 后的构建号每次发版 +1。
 
 <p align="center">
@@ -96,6 +96,7 @@ tasks-flutter/
 │       ├── home/schedule_order.dart         # ★置顶选择 + 完成/优先级过滤（纯函数）
 │       ├── home/widgets/schedule_card.dart  # 日程卡片
 │       ├── home/widgets/swipe_actions.dart  # ★右滑完成 / 左滑删除 手势层
+│       ├── home/widgets/pinned_section.dart # ★「最近」置顶切换动画
 │       ├── detail/detail_page.dart          # 详情
 │       └── settings/
 │           ├── settings_page.dart           # 设置（阈值/权限/渠道/外观/日志）
@@ -117,7 +118,9 @@ tasks-flutter/
 │   ├── fallback_text_style_test.dart        # ★浮层缺 Material 祖先 → 双下划线回归
 │   ├── manual_input_flow_test.dart          # ★右下角按钮 加载/成功/失败 状态机
 │   ├── schedule_order_test.dart             # ★置顶选择 / 过滤纯函数单测
-│   └── priority_ui_test.dart                # ★优先级颜色 / 过滤器 / 置顶联动
+│   ├── priority_ui_test.dart                # ★优先级颜色 / 过滤器 / 置顶联动
+│   ├── pinned_animation_test.dart           # ★置顶切换动画回归
+│   └── support/test_fakes.dart              # 测试假仓库 / 测试窗口工具
 └── tools/
     ├── export_onnx.py                       # 模型导出 + 数值验证
     └── verify_onnx.py                       # 独立验证已导出模型
@@ -164,6 +167,7 @@ tasks-flutter/
 - **背景**：纯静态——深浅色渐变 + 极淡点阵 + 暗角，零动画、零离屏捕获，空闲时 GPU 负载为 0。
 - **长按菜单（GlassMenu）**：干净卡片菜单，图标 + 文案 + 分隔线，划过高亮 + 触觉刻度，轻微回弹弹出；支持「松手保留 / 松手消失」两种模式（设置页可切换）。
 - **最近置顶**：「最近」只从**未完成**的日程里选距今天最近的一条（同距离未来优先于过去；仍相同则按**接收到消息的时间先后**，先收到的优先）。把置顶那条标记完成后自动顺延给下一条最近的，取消完成又会回到置顶；完成 / 取消完成即时生效。
+- **置顶切换动画**：置顶换人时新旧卡片交叉过渡——新卡片从上方轻落 + 淡入放大，旧卡片淡出收缩（`AnimatedSwitcher` 360ms）；卡片高度不同用 `AnimatedSize` 平滑过渡；「最近」图标做一次放大脉冲、文字闪一下蓝色微光，提醒「置顶换人了」。动画只在置顶真的变化时触发（标记非置顶日程不会触发），封装在 `home/widgets/pinned_section.dart`，新增 `pinned_animation_test.dart` 回归测试。
 - **优先级**：每条日程分「紧急（红）/ 中等（黄）/ 一般（蓝）」三档，颜色体现在卡片左侧图标（完成后变灰）；识别出的日程默认「一般（蓝）」。过滤器第二行可按优先级筛选（与完成状态可叠加，点已选中的再点一次取消筛选）；详情页有三档选择器，卡片长按菜单也能直接「设为紧急 / 设为中等 / 设为一般」，SQLite 持久化（`schedules.priority`，DB v4，旧数据统一回落为「一般」）。
 - **列表滑动操作（SwipeActions）**：右滑露出绿色「标记完成 / 取消完成」条、过阈值松手切换（触觉反馈 + 卡片弹性回弹）；左滑露出红色「删除」条、过阈值松手滑出淡出 + 高度收缩补位后删除。拖动 1:1 跟手、超过条宽带阻尼、未过阈值回弹、快速轻甩可触发；点击已展开的行先归位；操作条只画在卡片让出的空隙里，避免半透明卡片透出底色。两侧动作可在 **设置 → 滑动操作** 整体对调（右滑完成 / 左滑完成），SQLite 持久化、即时生效。
 - **AI 输入面板生长动画**：点击右下角新建按钮，输入面板从按钮的矩形**长出**——裁剪区域从按钮矩形插值生长到整个面板（圆角同步放大），内容淡入 + 轻微放大，关闭时反向收回按钮。
@@ -215,7 +219,7 @@ python tools/verify_onnx.py        # 独立验证
 
 ```bash
 flutter analyze          # 要求 error 数为 0（info/warning 不阻塞）
-flutter test             # 分词器 / 手势 / 浮层样式 / 手动输入 / 置顶 / 优先级 共 34 例
+flutter test             # 分词器 / 手势 / 浮层样式 / 手动输入 / 置顶 / 优先级 / 置顶动画 共 37 例
 ```
 
 > Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
@@ -236,6 +240,7 @@ flutter test             # 分词器 / 手势 / 浮层样式 / 手动输入 / �
 
 ## 8.5 更新日志（近期 git 变更）
 
+- **置顶切换动画**（2.3.0）：新增 `home/widgets/pinned_section.dart`——「最近」置顶换人时用 `AnimatedSwitcher` 做交叉过渡（新卡从上方轻落 + 淡入放大，旧卡淡出收缩，360ms），高度变化交给 `AnimatedSize`；「最近」的闪电图标做一次 sin 波形脉冲、文字闪蓝色微光。首页 `_buildGroups` 抽出 `buildCard()`，置顶卡片改由 `PinnedSection` 渲染；新增 `pinned_animation_test.dart`（切换中两卡共存、动画后只剩新置顶、图标脉冲、置顶不变不触发），测试公共假仓库抽到 `test/support/test_fakes.dart`。
 - **置顶只选未完成 + 优先级体系**（2.2.0）：①「最近」置顶改为从**未完成**里选距今天最近的一条，距离相同按接收时间先后；完成后自动顺延、取消完成恢复，完成状态一变立即重算。逻辑抽成纯函数 `features/home/schedule_order.dart`（`pickPinned` / `filterSchedules`），新增 `schedule_order_test.dart`。②每条日程新增三档优先级：紧急（红）/ 中等（黄）/ 一般（蓝，默认）；颜色统一走 `core/theme/priority_style.dart`，体现在卡片左侧图标；识别出的日程一律默认「一般」，LLM 提示词里已去掉 priority 字段。③过滤器新增第二行优先级维度（可叠加完成状态，再点取消）；详情页三档选择器 + 卡片长按菜单「设为紧急/中等/一般」。`schedules.priority` 落库（DB 版本 3→4，迁移把旧数据统一设为「一般」并补列兜底）。新增 `priority_ui_test.dart`（颜色/过滤/置顶联动/详情页/长按菜单）。
 - **修复**：`GlassMenu` 计算菜单高度时没算分隔线（6 项菜单溢出 5px，3 项也差 2px），改为 `heightFor(count)` 计入 `dividerHeight`，高亮命中用同一 stride 计算。
 - **去掉底部提示条**：手动输入分析完成后不再弹 SnackBar（「已添加日程：…」/「分析失败：…」），结果只由右下角按钮的绿勾 / 红叹号 + 震动表达，避免遮挡列表底部。版本 `2.1.0+2` → `2.1.1+3`。

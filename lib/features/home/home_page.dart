@@ -15,6 +15,7 @@ import '../../services/background/notification_pipeline.dart';
 import '../detail/detail_page.dart';
 import '../settings/settings_page.dart';
 import 'schedule_order.dart';
+import 'widgets/pinned_section.dart';
 import 'widgets/schedule_card.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -260,49 +261,44 @@ class _HomePageState extends State<HomePage> {
     final children = <Widget>[];
     var index = 0;
 
+    Widget buildCard(ScheduleItem item) {
+      return ScheduleCard(
+        key: ValueKey('card-${item.id}'),
+        item: item,
+        onTap: () => Navigator.of(context).push(
+          GlassPageRoute(
+            page: DetailPage(
+              item: item,
+              onPriorityChanged: (p) => repository.setPriority(item.id, p),
+            ),
+          ),
+        ),
+        onSetPriority: (p) => repository.setPriority(item.id, p),
+        onCopy: () => Clipboard.setData(ClipboardData(text: item.rawText)),
+        onDelete: () {
+          repository.remove(item.id);
+        },
+        onToggleDone: () {
+          repository.setCompleted(item.id, !item.completed);
+        },
+      );
+    }
+
     void addCard(ScheduleItem item) {
       children.add(FadeSlideIn(
         delay: Duration(milliseconds: 60 + (index * 45).clamp(0, 400)),
-        child: ScheduleCard(
-          key: ValueKey('card-${item.id}'),
-          item: item,
-          onTap: () => Navigator.of(context).push(
-            GlassPageRoute(
-              page: DetailPage(
-                item: item,
-                onPriorityChanged: (p) => repository.setPriority(item.id, p),
-              ),
-            ),
-          ),
-          onSetPriority: (p) => repository.setPriority(item.id, p),
-          onCopy: () => Clipboard.setData(ClipboardData(text: item.rawText)),
-          onDelete: () {
-            repository.remove(item.id);
-          },
-          onToggleDone: () {
-            repository.setCompleted(item.id, !item.completed);
-          },
-        ),
+        child: buildCard(item),
       ));
       index++;
     }
 
     if (nearest != null) {
-      children.add(Padding(
-        padding: EdgeInsets.fromLTRB(6, 6, 6, 10),
-        child: Row(
-          children: [
-            Icon(Icons.bolt_rounded, size: 15, color: Color(0xFF0A84FF)),
-            SizedBox(width: 4),
-            Text('最近',
-                style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF0A84FF))),
-          ],
-        ),
+      // 置顶卡片带切换动画：换人时旧卡淡出收缩、新卡从上方轻落
+      children.add(PinnedSection(
+        key: const ValueKey('pinned-section'),
+        item: nearest,
+        card: buildCard(nearest),
       ));
-      addCard(nearest);
     }
 
     for (final day in days) {
