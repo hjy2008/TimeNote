@@ -25,7 +25,8 @@ class GlassMenuItem {
 
 /// 长按呼出的上下文菜单（卡片样式）。
 ///
-/// 长按被识别时（手指还没离开）就插入 Overlay：菜单以轻微回弹弹出；
+/// 长按被识别时（手指还没离开）就插入 Overlay：菜单以 140ms 快弹动画出现，
+/// 并伴随一次实体震动（mediumImpact）；
 /// 手指滑过选项会高亮并给出 selectionClick 触觉刻度；
 /// 抬手时按当前指尖位置结算选中项。
 class GlassMenu {
@@ -37,6 +38,12 @@ class GlassMenu {
 
   /// 菜单项之间的分隔线高度（算进总高度，否则 6 项菜单会溢出 5px）
   static const double dividerHeight = 1;
+
+  /// 弹出动画时长（原 240ms 偏慢，长按后要尽快到位）
+  static const Duration openDuration = Duration(milliseconds: 140);
+
+  /// 弹出动画曲线：前快后缓，收尾干净不拖尾
+  static const Curve openCurve = Curves.easeOutCubic;
 
   static double heightFor(int count) =>
       pad * 2 + count * itemHeight + (count > 1 ? (count - 1) * dividerHeight : 0);
@@ -52,6 +59,9 @@ class GlassMenu {
   }) {
     dismiss();
     if (items.isEmpty) return;
+
+    // 长按被识别、菜单即将出现：给一次实体震动回馈
+    HapticFeedback.mediumImpact();
 
     final overlay = Overlay.of(context, rootOverlay: true);
     final media = MediaQuery.of(context);
@@ -123,6 +133,7 @@ class _GlassMenu extends StatefulWidget {
 class _GlassMenuState extends State<_GlassMenu>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pop;
+  late final CurvedAnimation _popCurve;
   int _hover = -1;
 
   @override
@@ -130,13 +141,15 @@ class _GlassMenuState extends State<_GlassMenu>
     super.initState();
     GlassMenu._state = this;
     _pop = AnimationController(
-        vsync: this, duration: Duration(milliseconds: 240))
-      ..forward();
+        vsync: this, duration: GlassMenu.openDuration);
+    _popCurve = CurvedAnimation(parent: _pop, curve: GlassMenu.openCurve);
+    _pop.forward();
   }
 
   @override
   void dispose() {
     if (GlassMenu._state == this) GlassMenu._state = null;
+    _popCurve.dispose();
     _pop.dispose();
     super.dispose();
   }
@@ -184,12 +197,13 @@ class _GlassMenuState extends State<_GlassMenu>
           width: GlassMenu.width,
           height: widget.rect.height,
           child: AnimatedBuilder(
-            animation: _pop,
+            animation: _popCurve,
             builder: (context, _) {
-              final t = _pop.value;
-              final s = 0.86 + 0.14 * t;
-              final dy = (widget.below ? -14.0 : 14.0) * (1 - t);
+              final t = _popCurve.value;
+              final s = 0.90 + 0.10 * t;
+              final dy = (widget.below ? -10.0 : 10.0) * (1 - t);
               return Transform(
+                key: const ValueKey('glass-menu-pop'),
                 alignment: widget.below
                     ? Alignment.topCenter
                     : Alignment.bottomCenter,
