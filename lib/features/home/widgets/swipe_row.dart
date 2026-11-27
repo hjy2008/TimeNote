@@ -95,11 +95,11 @@ class _SwipeRowState extends State<SwipeRow> with TickerProviderStateMixin {
     setState(() {
       _open = false;
       _dx += d.delta.dx;
-      // 删除侧最多拖到整行宽（超过一半即可松手删除）；反方向最多 64px
+      // 删除侧最多拖到整行宽（超过一半即可松手删除）；反方向最多露出一个操作位宽
       if (widget.deleteOnLeft) {
-        _dx = _dx.clamp(-_width - 1, 64.0);
+        _dx = _dx.clamp(-_width - 1, widget.actionWidth);
       } else {
-        _dx = _dx.clamp(-64.0, _width + 1);
+        _dx = _dx.clamp(-widget.actionWidth, _width + 1);
       }
     });
   }
@@ -224,11 +224,39 @@ class _SwipeRowState extends State<SwipeRow> with TickerProviderStateMixin {
           final opacity = (1 - slideP * 0.95).clamp(0.0, 1.0);
           final heightFactor = (1 - collapseP).clamp(0.0, 1.0);
 
-          final deleteSide = _deleteDir < 0
-              ? Alignment.centerRight
-              : Alignment.centerLeft;
-          final doneSide =
-              _deleteDir < 0 ? Alignment.centerLeft : Alignment.centerRight;
+          // 露出条宽度：只画在卡片让出来的区域上。
+          // 卡片是半透明玻璃卡，操作层画满整行会透过卡片常显（未滑动也发红）。
+          // 删除动画期间整行铺满（卡片滑出后仍保持完整红色背景）。
+          final deleteDist = _deleting
+              ? _width
+              : (dx * _deleteDir).clamp(0.0, _width);
+          final doneDist =
+              _deleting ? 0.0 : (-dx * _deleteDir).clamp(0.0, _width);
+
+          Widget actionStrip({
+            required double width,
+            required Color color,
+            required Widget action,
+            required bool onRight,
+          }) {
+            return Positioned(
+              top: 0,
+              bottom: 14,
+              left: onRight ? null : 0,
+              right: onRight ? 0 : null,
+              width: width,
+              child: ClipRect(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  alignment: Alignment.center,
+                  child: action,
+                ),
+              ),
+            );
+          }
 
           return ClipRect(
             child: Align(
@@ -238,28 +266,21 @@ class _SwipeRowState extends State<SwipeRow> with TickerProviderStateMixin {
                 opacity: opacity,
                 child: Stack(
                   children: [
-                    // 背景操作区：删除（红） + 完成（绿）
-                    Positioned.fill(
-                      child: Container(
-                        margin: EdgeInsets.only(bottom: 14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFF3B30),
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: Stack(
-                          children: [
-                            Align(
-                              alignment: deleteSide,
-                              child: _deleteAction(),
-                            ),
-                            Align(
-                              alignment: doneSide,
-                              child: _doneAction(),
-                            ),
-                          ],
-                        ),
+                    // 背景操作区：删除（红） + 完成（绿），各占一条露出条
+                    if (doneDist > 0)
+                      actionStrip(
+                        width: doneDist,
+                        color: const Color(0xFF00C2A8),
+                        action: _doneAction(),
+                        onRight: _deleteDir > 0,
                       ),
-                    ),
+                    if (deleteDist > 0)
+                      actionStrip(
+                        width: deleteDist,
+                        color: const Color(0xFFFF3B30),
+                        action: _deleteAction(),
+                        onRight: _deleteDir < 0,
+                      ),
                     // 前景卡片：跟手平移
                     Transform.translate(
                       offset: Offset(finalDx, 0),
