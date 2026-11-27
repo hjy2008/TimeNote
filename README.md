@@ -252,6 +252,31 @@ flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动�
 > 需给 `$FLUTTER/bin/cache/artifacts/engine/linux-arm64/` 补一个空实现的 `libvk_swiftshader.so`，
 > 并以 `LD_LIBRARY_PATH=<该目录> flutter test` 运行。具体步骤见 `sop.md` §7。
 
+### 7.5 GitHub 远程仓库与推送
+
+仓库：<https://github.com/hjy2008/TimeNote>（公开，默认分支 `main`）。
+本地分支叫 `master`，推送时映射到远端 `main`：
+
+```bash
+# 首次（任意一台机器配一次）
+git remote add github git@github.com:hjy2008/TimeNote.git
+git push -u github master:main
+
+# 之后每完成一次提交
+git push github master:main
+```
+
+- **认证**：用 SSH key。把 `~/.ssh/id_ed25519.pub` 加到 GitHub → Settings → SSH and GPG keys
+  （已在账号里就跳过）；Termux 里放同一把私钥 `~/.ssh/id_ed25519` 并 `chmod 600`，
+  用 `ssh -T git@github.com` 确认（应回 `Hi hjy2008!`）。
+- **拉取**：`git fetch github && git reset --hard github/main`（本地无改动时）
+  或 `git pull github main`（需要合并）。
+- **克隆**：`git clone git@github.com:hjy2008/TimeNote.git`。
+- **体积**：首次推送 / 克隆约 64MB（含 `assets/models/structbert_zeroshot.onnx` 34MB），
+  慢属正常；GitHub 单文件上限 100MB，该模型没问题。
+- **别提交**：`~/tasks-release.jks`、APK、`.env`；`.gitignore` 已排除 `build/`、`.dart_tool/`
+  与 `android/key.properties`。
+
 ---
 
 ## 8. 已知限制 / 后续
@@ -266,6 +291,7 @@ flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动�
 
 ## 8.5 更新日志（近期 git 变更）
 
+- **文档：GitHub 远程仓库（2.8.0 文档）**：仓库 <https://github.com/hjy2008/TimeNote> 上线，本地 `master` 推送到远端 `main`，全部 69 个历史 commit 已推送。README §7.5 与 `sop.md` §6.9 补充 SSH 认证、首次 / 日常推送、Termux 与本地镜像对齐、34MB 模型文件推送注意事项；补回 MIT `LICENSE`（GitHub 建库时选的许可，推送时被覆盖）。
 - **首页通知状态条 + 点按刷新（2.8.0）**：日程主页标题下方新增通知服务状态小条（`home/widgets/notification_status_chip.dart`，由 `HomePage` 头部接入）——三态显示「通知使用权未开启」（红）/「通知监听未连接」（黄，权限开着但系统没绑上，App 更新后常见）/「通知监听已连接」（绿），数据来自 `MessageGuardController.getState` 实时查询。**点按小条 = 重新查询**；已授权但未连接时自动 `rebindListener`（原生 `requestRebind`），等待 `healDelay`（默认 1200ms、测试注入 0）后再 `load()` 一次刷新结果；失败保留「未连接」可再点重试。刷新中显示「正在刷新通知状态…」+ 刷新图标单次旋转（有限动画），用 `_refreshFuture` 串行化请求，连点 / 切前台不会并发查询；首帧查询未完成显示「正在检查通知状态…」避免误报未授权；App 恢复前台也自动重查。`HomePage` 新增可选参数 `guardController` / `guardHealDelay`（默认全局单例与 1.2s）。新增 `test/home_notification_status_test.dart`（10 例，共 56 → 66 例）：三态显示、点按重查、自动重连 + 等待后重查、重连失败保持 / 重试成功、刷新中防重入、首帧不误报、resumed 刷新、首页集成。
 - **通知监听守护：运行期持续巡检 + 自动重连直到成功（2.7.0）**：新增原生 `ListenerWatchdog.kt`，App 运行期间（`MainActivity.onCreate` / 通知监听服务 `onCreate` 启动）每 15s 巡检一次「通知使用权是否开着、监听服务是否真的连上」；一旦发现已授权但未连接，立即 `requestRebind` 并按 3s→6s→12s→24s→30s 退避持续重试，**直到连上为止**，连上后恢复常规巡检；权限没开时不重连（等用户开启，页面仍可引导）。巡检只读一次系统设置 + 进程内静态标记，不轮询通知内容，开销可忽略。效果：打开 App 后不用再管通知权限，监听断了会自动恢复。
 - **自动重连双触发：进 App + 进页面（2.6.2）**：自动重连做成两处都会触发——① 进入 App（冷启动 / 前台恢复，`MainActivity.onResume` → `ListenerRebinder.healIfNeeded`，已授权但没连上时 `requestRebind`，30s 冷却）；② 进入「消息保障」页面（`initState` / 前台恢复自动 `rebindListener`，1.2s 后刷新状态），两处都不改用户授权、不需要手动开关；仍连不上时页面给「重新连接 / 去系统设置」手动兜底。
@@ -300,4 +326,4 @@ flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动�
 
 ## 9. 许可
 
-骨架代码可自由用于个人项目。
+MIT License，见仓库根目录 `LICENSE`。
