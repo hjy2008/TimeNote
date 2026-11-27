@@ -33,4 +33,14 @@ class NotificationBridge {
   /// 跳转到「通知使用权」授权页（引导用户开启监听权限）
   Future<void> openNotificationAccessSettings() =>
       _methods.invokeMethod('openNotificationAccessSettings');
+
+  /// 查询本 App 的通知使用权是否已开启
+  Future<bool> isNotificationAccessEnabled() async {
+    try {
+      return await _methods.invokeMethod<bool>('isNotificationAccessEnabled') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

@@ -8,7 +8,14 @@ import '../classification/zero_shot_classifier.dart';
 import '../llm/schedule_extractor.dart';
 
 /// 管线阶段（供 UI / 日志观察）
-enum PipelineStage { rejected, detected, extracting, extracted, failed }
+enum PipelineStage {
+  received,
+  rejected,
+  detected,
+  extracting,
+  extracted,
+  failed
+}
 
 class PipelineEvent {
   final PipelineStage stage;
@@ -45,6 +52,7 @@ class NotificationPipeline {
   Future<void> handle(RawNotification notif) async {
     final text = notif.fullText;
     if (text.trim().isEmpty) return;
+    _emit(PipelineEvent(PipelineStage.received, notif));
 
     // ── Tier1：关键词预过滤（≈0 成本）──
     final kf = _keyword.evaluate(text);

@@ -4,14 +4,25 @@ import '../../core/constants.dart';
 import '../../core/theme/animations.dart';
 import '../../core/theme/liquid_glass.dart';
 import '../../data/repositories/channel_repository.dart';
+import '../../data/repositories/schedule_repository.dart';
 import '../../data/models/llm_channel.dart';
 import '../../services/background/notification_bridge.dart';
+import '../../services/background/notification_pipeline.dart';
+import '../../services/logging/activity_log.dart';
 import 'llm_channels_page.dart';
+import 'log_page.dart';
 
-/// 设置页：阈值、通知权限、大模型渠道、关于
+/// 设置页：阈值、通知权限、大模型渠道、日志、关于
 class SettingsPage extends StatefulWidget {
   final ChannelRepository channelRepository;
-  const SettingsPage({super.key, required this.channelRepository});
+  final ScheduleRepository? repository;
+  final NotificationPipeline? pipeline;
+  const SettingsPage({
+    super.key,
+    required this.channelRepository,
+    this.repository,
+    this.pipeline,
+  });
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -20,6 +31,15 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   double _threshold = AppConstants.scheduleThreshold;
   final _bridge = NotificationBridge();
+  bool _access = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _bridge.isNotificationAccessEnabled().then((v) {
+      if (mounted) setState(() => _access = v);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +58,9 @@ class _SettingsPageState extends State<SettingsPage> {
               const SizedBox(height: 18),
               FadeSlideIn(delay: const Duration(milliseconds: 140), child: _channelSection()),
               const SizedBox(height: 18),
-              FadeSlideIn(delay: const Duration(milliseconds: 190), child: _aboutSection()),
+              FadeSlideIn(delay: const Duration(milliseconds: 190), child: _logSection()),
+              const SizedBox(height: 18),
+              FadeSlideIn(delay: const Duration(milliseconds: 240), child: _aboutSection()),
             ],
           ),
         ),
@@ -195,6 +217,120 @@ class _SettingsPageState extends State<SettingsPage> {
                       Navigator.of(context).push(GlassPageRoute(
                         page: LlmChannelsPage(
                             repository: widget.channelRepository),
+                      ));
+                    }),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      );
+
+  Widget _logSection() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('日志'),
+          ListenableBuilder(
+            listenable: ActivityLog.instance,
+            builder: (context, _) {
+              final log = ActivityLog.instance;
+              final latest = log.entries.take(2).toList();
+              return LiquidGlass(
+                radius: 22,
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.article_outlined,
+                            size: 18, color: Colors.white70),
+                        const SizedBox(width: 8),
+                        const Text('运行与消息日志',
+                            style: TextStyle(fontSize: 15, color: Colors.white)),
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: log.engineState == '运行中'
+                                ? const Color(0x2200C2A8)
+                                : const Color(0x22FF6B6B),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(log.engineState,
+                              style: const TextStyle(
+                                  fontSize: 10.5, color: Colors.white)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '通知权限 ${_access ? "已开启" : "未开启"} · 收到 ${log.received} · 判为日程 ${log.detected} · 已添加 ${log.extracted} · 失败 ${log.failed}',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.5,
+                          color: Colors.white.withOpacity(0.6)),
+                    ),
+                    if (log.lastEventAt != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '最近事件 ${log.lastEventAt.toString().substring(11, 19)}',
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.white.withOpacity(0.45)),
+                        ),
+                      ),
+                    if (latest.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Text('还没有消息。收到通知或在主页输入消息后会显示在这里。',
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.white.withOpacity(0.45))),
+                      ),
+                    for (final e in latest)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Row(
+                          children: [
+                            Text(e.time.toString().substring(11, 19),
+                                style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.white.withOpacity(0.45))),
+                            const SizedBox(width: 8),
+                            Text(e.stage,
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: e.tone == LogTone.good
+                                        ? const Color(0xFF00C2A8)
+                                        : e.tone == LogTone.bad
+                                            ? const Color(0xFFFF6B6B)
+                                            : Colors.white70)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                e.message,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.white.withOpacity(0.6)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 14),
+                    _actionButton('查看日志', () {
+                      Navigator.of(context).push(GlassPageRoute(
+                        page: LogPage(
+                          repository: widget.repository,
+                          channelRepository: widget.channelRepository,
+                          pipeline: widget.pipeline,
+                        ),
                       ));
                     }),
                   ],

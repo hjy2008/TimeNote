@@ -9,6 +9,7 @@ import '../services/background/notification_pipeline.dart';
 import '../services/classification/zero_shot_classifier.dart';
 import '../services/llm/llm_client.dart';
 import '../services/llm/schedule_extractor.dart';
+import '../services/logging/activity_log.dart';
 
 /// 启动装配：加载模型、构建管线、订阅原生通知流。
 ///
@@ -36,11 +37,14 @@ class AppBootstrap {
         extractor: extractor,
       );
       pipeline = p;
+      p.events.listen(ActivityLog.instance.record);
+      ActivityLog.instance.setClassifierReady(true);
       final bridge = NotificationBridge();
       _subscription = bridge.notifications.listen(p.handle);
     } catch (e) {
       // 模型/运行时不可用（如非 Android 环境）时降级为纯 UI，不阻塞启动
       debugPrint('AppBootstrap: pipeline init skipped -> $e');
+      ActivityLog.instance.noteError('$e');
     }
   }
 
