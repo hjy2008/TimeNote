@@ -5,7 +5,23 @@ class AppConstants {
   // ── 应用信息 ──
   static const String appName = '时笺';
   /// 发布版本（与 pubspec.yaml 的 version 同步更新；关于页展示用）
-  static const String appVersion = '2.9.0';
+  static const String appVersion = '2.10.0';
+
+  // ── 应用更新（GitHub Release + gh-proxy 镜像）──
+  /// 应用包名（与 android build.gradle.kts 的 applicationId 一致，用于校验下载的 APK）
+  static const String appPackageName = 'com.example.tasks_flutter';
+  /// 发布仓库：owner/repo
+  static const String githubRepo = 'hjy2008/TimeNote';
+  /// GitHub 加速镜像前缀（下载 release 资产/接口时拼在前面）
+  static const String updateProxyPrefix = 'https://gh-proxy.org/';
+  /// 最新 Release 的 API 地址
+  static const String latestReleaseApi =
+      'https://api.github.com/repos/$githubRepo/releases/latest';
+  /// 发布页（兜底：下载失败时手动打开）
+  static const String releasesPage =
+      'https://github.com/$githubRepo/releases/latest';
+  /// 安装包统一命名：tasks-shijian-<version>.apk
+  static const String apkAssetPrefix = 'tasks-shijian-';
 
   // ── 模型资源 ──
   static const String onnxModelAsset = 'assets/models/structbert_zeroshot.onnx';

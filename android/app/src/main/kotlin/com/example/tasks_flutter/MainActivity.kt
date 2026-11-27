@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -30,9 +31,13 @@ class MainActivity : FlutterActivity() {
     private val methodChannelName = "tasks_flutter/notification_methods"
 
     private val addedChannelId = "schedule_added"
+    private val extractFailedChannelId = "schedule_extract_failed"
 
     private var methodChannel: MethodChannel? = null
     private var appliedReceiver: BroadcastReceiver? = null
+
+    /// 正在等用户作答的通知权限申请（回答后回给 Dart 真实结果）
+    private var pendingPermissionResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -127,12 +132,26 @@ class MainActivity : FlutterActivity() {
                 }
                 "hasNotificationPermission" -> result.success(hasPostNotificationPermission())
                 "requestNotificationPermission" -> {
-                    requestPostNotificationPermission()
-                    result.success(hasPostNotificationPermission())
+                    if (hasPostNotificationPermission() ||
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                    ) {
+                        result.success(true)
+                    } else if (pendingPermissionResult != null) {
+                        // 已有一个授权请求在等用户操作
+                        result.success(false)
+                    } else {
+                        // 等用户在系统弹窗里点完再回复，Dart 侧拿到的是真实结果
+                        pendingPermissionResult = result
+                        requestPostNotificationPermission()
+                    }
                 }
                 "showScheduleAdded" -> {
                     val args = call.arguments as? Map<*, *>
                     result.success(args != null && showScheduleAdded(args))
+                }
+                "showExtractFailed" -> {
+                    val args = call.arguments as? Map<*, *>
+                    result.success(args != null && showExtractFailed(args))
                 }
                 "consumePendingPriorityActions" ->
                     result.success(PendingPriorityStore.consume(this))
@@ -142,6 +161,9 @@ class MainActivity : FlutterActivity() {
 
         // 消息保障：自启动 / 关联启动 / 后台白名单（独立 MethodChannel）
         MessageGuard.register(this, flutterEngine.dartExecutor.binaryMessenger)
+
+        // 应用自动更新：安装权限查询 / 授权页 / APK 校验 / 拉起系统安装器
+        ApkInstaller.register(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onRequestPermissionsResult(
@@ -151,8 +173,14 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         // 通知权限刚授予：告诉 Dart，让它把刚才没发出去的那条通知补发一次
-        if (requestCode == 1001 && hasPostNotificationPermission()) {
-            methodChannel?.invokeMethod("onNotificationPermissionGranted", null)
+        if (requestCode == 1001) {
+            val granted = hasPostNotificationPermission()
+            // 设置页「申请通知权限」在等结果：先把真实结果回过去
+            pendingPermissionResult?.success(granted)
+            pendingPermissionResult = null
+            if (granted) {
+                methodChannel?.invokeMethod("onNotificationPermissionGranted", null)
+            }
         }
     }
 
@@ -167,6 +195,7 @@ class MainActivity : FlutterActivity() {
             }
         }
         methodChannel = null
+        pendingPermissionResult = null
         super.onDestroy()
     }
 
@@ -189,14 +218,24 @@ class MainActivity : FlutterActivity() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (nm.getNotificationChannel(addedChannelId) != null) return
-        val channel = NotificationChannel(
-            addedChannelId,
-            "日程添加提醒",
-            NotificationManager.IMPORTANCE_DEFAULT
-        )
-        channel.description = "成功添加日程后提醒，可直接设置优先级"
-        nm.createNotificationChannel(channel)
+        if (nm.getNotificationChannel(addedChannelId) == null) {
+            val channel = NotificationChannel(
+                addedChannelId,
+                "日程添加提醒",
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+            channel.description = "成功添加日程后提醒，可直接设置优先级"
+            nm.createNotificationChannel(channel)
+        }
+        if (nm.getNotificationChannel(extractFailedChannelId) == null) {
+            val channel = NotificationChannel(
+                extractFailedChannelId,
+                "日程提取失败提醒",
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+            channel.description = "判定为日程但大模型没提取成功时提醒，点按回到时笺查看或手动补录"
+            nm.createNotificationChannel(channel)
+        }
     }
 
     /**
@@ -240,6 +279,8 @@ class MainActivity : FlutterActivity() {
         }
         builder
             .setSmallIcon(R.drawable.ic_stat_schedule)
+            .setLargeIcon(largeIcon())
+            .setColor(0xFF2F6BFF.toInt())
             .setContentTitle("成功添加日程")
             .setContentText(collapsed)
             .setStyle(Notification.BigTextStyle().bigText(expanded))
@@ -259,6 +300,67 @@ class MainActivity : FlutterActivity() {
             false
         }
     }
+
+    /**
+     * 「日程提取失败」提醒：判定为日程但大模型没提取出结构化信息时发通知，
+     * 让用户知道有漏，点通知回到 App 看日志或手动补录。
+     * 返回是否真的发出（无通知权限时返回 false，Dart 侧会去申请权限）。
+     */
+    private fun showExtractFailed(args: Map<*, *>): Boolean {
+        if (!hasPostNotificationPermission()) return false
+        val source = (args["source"] as? String).orEmpty().ifBlank { "未知应用" }
+        val title = (args["title"] as? String).orEmpty().ifBlank { "一条通知" }
+        val reason = (args["reason"] as? String).orEmpty()
+            .ifBlank { "渠道未配置或请求失败" }
+
+        val collapsed = "$source：$title"
+        val expanded = buildString {
+            append("来源：").append(source)
+            append("\n内容：").append(title)
+            append("\n原因：").append(reason)
+            append("\n\n可打开时笺查看「日志」，或把这条内容手动粘贴到 App 里重新分析。")
+        }
+
+        val notifId = "extract_failed_$source$title".hashCode()
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            notifId,
+            Intent(this, MainActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            ),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, extractFailedChannelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        builder
+            .setSmallIcon(R.drawable.ic_stat_schedule)
+            .setLargeIcon(largeIcon())
+            .setColor(0xFF2F6BFF.toInt())
+            .setContentTitle("日程提取失败")
+            .setContentText(collapsed)
+            .setStyle(Notification.BigTextStyle().bigText(expanded))
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .setShowWhen(true)
+            .setCategory(Notification.CATEGORY_ERROR)
+
+        return try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(notifId, builder.build())
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /** 通知大图标：用新版彩色 App 图标，通知栏里直接体现「时笺」品牌 */
+    private fun largeIcon() =
+        BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
 
     private fun priorityAction(
         scheduleId: String,

@@ -5,6 +5,7 @@ import 'core/theme/app_theme.dart';
 import 'data/repositories/channel_repository.dart';
 import 'data/repositories/schedule_repository.dart';
 import 'features/home/home_page.dart';
+import 'features/settings/update_prompt_host.dart';
 import 'services/background/notification_pipeline.dart';
 
 class TasksApp extends StatelessWidget {
@@ -34,10 +35,12 @@ class TasksApp extends StatelessWidget {
             'dark' => ThemeMode.dark,
             _ => ThemeMode.system,
           },
-          home: HomePage(
-            repository: repository,
-            channelRepository: channelRepository,
-            pipeline: pipeline,
+          home: UpdatePromptHost(
+            child: HomePage(
+              repository: repository,
+              channelRepository: channelRepository,
+              pipeline: pipeline,
+            ),
           ),
         );
       },

@@ -20,6 +20,12 @@ class AppSettings extends ChangeNotifier {
   ///   true          = 左滑标记完成、右滑删除
   bool swipeSwap = false;
 
+  /// 启动时自动检查 GitHub 新版本（默认开）
+  bool autoUpdateCheck = true;
+
+  /// 用户点了「稍后」的版本号：同一版本不再自动弹更新框
+  String? skippedUpdateVersion;
+
   Future<void> load() async {
     final v = await AppDatabase.instance.getSetting('long_press_menu_persist');
     longPressMenuPersist = v != '0';
@@ -29,7 +35,27 @@ class AppSettings extends ChangeNotifier {
         (t != null && (t == 'light' || t == 'dark')) ? t : 'system';
     final s = await AppDatabase.instance.getSetting('swipe_swap');
     swipeSwap = s == '1';
+    final a = await AppDatabase.instance.getSetting('auto_update_check');
+    autoUpdateCheck = a != '0';
+    final skip = await AppDatabase.instance.getSetting('skip_update_version');
+    skippedUpdateVersion = (skip == null || skip.isEmpty) ? null : skip;
     notifyListeners();
+  }
+
+  Future<void> setAutoUpdateCheck(bool value) async {
+    if (autoUpdateCheck == value) return;
+    autoUpdateCheck = value;
+    notifyListeners();
+    await AppDatabase.instance
+        .setSetting('auto_update_check', value ? '1' : '0');
+  }
+
+  Future<void> setSkippedUpdateVersion(String? version) async {
+    if (skippedUpdateVersion == version) return;
+    skippedUpdateVersion = version;
+    notifyListeners();
+    await AppDatabase.instance
+        .setSetting('skip_update_version', version ?? '');
   }
 
   Future<void> setSwipeSwap(bool value) async {
