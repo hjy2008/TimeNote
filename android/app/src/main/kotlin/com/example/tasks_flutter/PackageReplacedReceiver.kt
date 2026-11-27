@@ -41,7 +41,10 @@ class PackageReplacedReceiver : BroadcastReceiver() {
             }
             // 兜底：广播 goAsync 不能拖太久
             Handler(Looper.getMainLooper()).postDelayed({ finish() }, 8_000)
-        } else if (ListenerRebinder.wasGranted(app)) {
+        } else if (ListenerRebinder.wasGranted(app) ||
+            ListenerRebinder.hadNotificationHistory(app)
+        ) {
+            // 授权被系统清掉了（2.6.0 升级上来时没有 was_granted 记录，用通知历史推断）
             Log.i("MessageGuard", "App 更新后通知使用权已被系统关闭，提醒重新授权")
             ListenerRebinder.postAccessLostReminder(app)
         }

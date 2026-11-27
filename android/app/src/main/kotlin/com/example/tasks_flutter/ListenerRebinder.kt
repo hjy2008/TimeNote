@@ -79,6 +79,19 @@ object ListenerRebinder {
         prefs(context).getBoolean(KEY_WAS_GRANTED, false)
 
     /**
+     * 2.6.0 及更早版本没有 `was_granted` 记录：用通知队列的 SharedPreferences 文件
+     * 是否存在来推断「用户授权过、而且真的收到过通知」，供升级到本版本后的首次检查使用。
+     */
+    fun hadNotificationHistory(context: Context): Boolean = try {
+        java.io.File(
+            context.applicationContext.dataDir,
+            "shared_prefs/tasks_notification_queue.xml"
+        ).exists()
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
      * 已授权但监听没连上时请求系统重绑。
      *
      * @param force true 时忽略冷却（用户手动点「重新连接」）
