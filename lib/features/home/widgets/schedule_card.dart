@@ -5,13 +5,17 @@ import '../../../core/theme/glass_menu.dart';
 import '../../../core/theme/liquid_glass.dart';
 import '../../../data/models/schedule_item.dart';
 import '../../../core/theme/app_theme.dart';
+import 'swipe_actions.dart';
 
-/// 单条日程的卡片（完成时弹簧回弹）
+/// 单条日程的卡片（右滑完成 / 左滑删除，完成时弹簧回弹）
 class ScheduleCard extends StatefulWidget {
   final ScheduleItem item;
   final VoidCallback? onTap;
   final VoidCallback? onCopy;
   final VoidCallback? onDelete;
+
+  /// 右滑切换完成状态
+  final VoidCallback? onToggleDone;
 
   ScheduleCard({
     super.key,
@@ -19,6 +23,7 @@ class ScheduleCard extends StatefulWidget {
     this.onTap,
     this.onCopy,
     this.onDelete,
+    this.onToggleDone,
   });
 
   @override
@@ -27,8 +32,6 @@ class ScheduleCard extends StatefulWidget {
 
 class _ScheduleCardState extends State<ScheduleCard>
     with SingleTickerProviderStateMixin {
-  static const double _cardRadius = 24;
-
   /// 完成状态切换时的弹簧回弹（elasticOut 会轻微过冲再落回）
   late final AnimationController _pop;
   late final Animation<double> _scale;
@@ -96,15 +99,20 @@ class _ScheduleCardState extends State<ScheduleCard>
 
     // RepaintBoundary：列表滚动时平移已光栅化的卡片，不再整卡重绘
     return RepaintBoundary(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: 14),
-        child: ScaleTransition(
-          scale: _scale,
-          child: GlassCard(
+      child: SwipeActions(
+        completed: item.completed,
+        onTap: widget.onTap,
+        onToggleDone: widget.onToggleDone,
+        onDelete: widget.onDelete,
+        barBottomInset: 14,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: ScaleTransition(
+            scale: _scale,
+            child: GlassCard(
               refract: true,
               blur: 12,
-              padding: EdgeInsets.all(16),
-              onTap: widget.onTap,
+              padding: const EdgeInsets.all(16),
               onLongPressStart: (rect) => GlassMenu.show(
                 context,
                 anchor: rect,
@@ -219,6 +227,7 @@ class _ScheduleCardState extends State<ScheduleCard>
                 ],
               ),
             ),
+          ),
         ),
       ),
     );

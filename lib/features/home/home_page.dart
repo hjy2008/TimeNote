@@ -201,6 +201,9 @@ class _HomePageState extends State<HomePage> {
           onDelete: () {
             repository.remove(item.id);
           },
+          onToggleDone: () {
+            repository.setCompleted(item.id, !item.completed);
+          },
         ),
       ));
       index++;
