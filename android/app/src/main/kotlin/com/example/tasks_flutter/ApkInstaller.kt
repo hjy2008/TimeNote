@@ -179,11 +179,18 @@ object ApkInstaller {
      */
     private fun sendEmail(activity: Activity, to: String, subject: String): Boolean {
         if (to.isBlank()) return false
-        val uri = Uri.Builder()
-            .scheme("mailto")
-            .path(to)
-            .appendQueryParameter("subject", subject)
-            .build()
+        // 不能用 Uri.Builder().scheme("mailto").path(to)：path() 会给收件人前面
+        // 补一个斜杠（mailto:/a@b），邮件 App 里收件人就成了“/a@b”。
+        // 这里直接拼 mailto:，主题单独做 URL 编码。
+        val recipient = to.trim()
+        val encodedSubject = Uri.encode(subject)
+        val uri = Uri.parse(
+            if (encodedSubject.isEmpty()) {
+                "mailto:$recipient"
+            } else {
+                "mailto:$recipient?subject=$encodedSubject"
+            }
+        )
         return try {
             activity.startActivity(
                 Intent(Intent.ACTION_SENDTO, uri)

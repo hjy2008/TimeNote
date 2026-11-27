@@ -31,27 +31,15 @@ class _TrashPageState extends State<TrashPage> {
     });
   }
 
+  // 恢复 / 永久删除都只更新列表本身，不再弹底部提示条：
+  // 卡片立即消失、右上角「x 项」同步刷新，反馈已经足够，别再用 SnackBar 挡内容。
   Future<void> _restore(ScheduleItem item) async {
     HapticFeedback.mediumImpact();
     await widget.repository.restore(item.id);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text('已恢复「${item.title}」'),
-        duration: const Duration(milliseconds: 1500),
-      ));
   }
 
   Future<void> _purge(ScheduleItem item) async {
     await widget.repository.purge(item.id);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text('已永久删除「${item.title}」'),
-        duration: const Duration(milliseconds: 1500),
-      ));
   }
 
   @override

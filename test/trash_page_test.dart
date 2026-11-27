@@ -44,6 +44,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.trashed, isEmpty);
     expect(repo.items.length, 1);
+    // 恢复不弹底部提示条（用户要求：不要底下的 bar）
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('左滑同样恢复日程', (tester) async {
@@ -68,6 +70,8 @@ void main() {
 
     expect(repo.trashed, isEmpty);
     expect(repo.items, isEmpty); // 永久删除不会回主页
+    // 永久删除同样不弹底部提示条
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('长按中途松手：不删除', (tester) async {

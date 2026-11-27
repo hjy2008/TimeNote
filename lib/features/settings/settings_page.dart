@@ -18,6 +18,7 @@ import 'llm_channels_page.dart';
 import 'log_page.dart';
 import 'message_guard_page.dart';
 import 'update_dialog.dart';
+import 'widgets/about_link_row.dart';
 import '../../core/theme/app_theme.dart';
 
 /// 设置页：阈值、通知权限、大模型渠道、日志、关于
@@ -798,15 +799,6 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                                 fontSize: 14, color: context.fg(0.9))),
                       ],
                     ),
-                    SizedBox(height: 6),
-                    Text(
-                      '无需设置：每次启动都会静默检查 GitHub 发布并自动弹窗（不限次数）；'
-                      '安装包经 gh-proxy.org 镜像下载并校验签名。',
-                      style: TextStyle(
-                          fontSize: 12,
-                          height: 1.5,
-                          color: context.fg(0.55)),
-                    ),
                     SizedBox(height: 14),
                     _actionButton(
                       svc.phase == UpdatePhase.downloading
@@ -840,64 +832,20 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                 _kv('单条推理延迟', '约 6 ms (CPU)'),
                 _kv('版本', AppConstants.appVersion),
                 SizedBox(height: 4),
-                // GitHub 仓库地址：点按用浏览器打开
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
+                // GitHub 仓库地址：点按用浏览器打开（只展示 owner/repo）
+                AboutLinkRow(
+                  label: 'GitHub 地址',
+                  value: AppConstants.githubRepo,
+                  icon: Icons.open_in_new_rounded,
                   onTap: () => ApkInstaller.openUrl(AppConstants.repoPage),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 5),
-                    child: Row(
-                      children: [
-                        Text('GitHub 地址',
-                            style: TextStyle(
-                                fontSize: 13.5,
-                                color: context.fg(0.6))),
-                        Spacer(),
-                        Flexible(
-                          child: Text(
-                            'github.com/${AppConstants.githubRepo}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 13.5, color: AppTheme.accent),
-                          ),
-                        ),
-                        SizedBox(width: 4),
-                        const Icon(Icons.open_in_new_rounded,
-                            size: 13, color: AppTheme.accent),
-                      ],
-                    ),
-                  ),
                 ),
                 SizedBox(height: 4),
                 // 意见反馈：点按自动跳到邮件 App 的写邮件界面
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
+                AboutLinkRow(
+                  label: '意见反馈',
+                  value: AppConstants.feedbackEmail,
+                  icon: Icons.mail_outline_rounded,
                   onTap: _sendFeedback,
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 5),
-                    child: Row(
-                      children: [
-                        Text('意见反馈',
-                            style: TextStyle(
-                                fontSize: 13.5,
-                                color: context.fg(0.6))),
-                        Spacer(),
-                        Flexible(
-                          child: Text(
-                            AppConstants.feedbackEmail,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 13.5, color: AppTheme.accent),
-                          ),
-                        ),
-                        SizedBox(width: 4),
-                        const Icon(Icons.mail_outline_rounded,
-                            size: 13, color: AppTheme.accent),
-                      ],
-                    ),
-                  ),
                 ),
               ],
             ),
