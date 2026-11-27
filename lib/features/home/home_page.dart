@@ -283,14 +283,6 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
                   isDense: true,
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                '消息会走同一条管线：关键词 → 本地模型置信度 → AI 提取并添加日程。',
-                style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.4,
-                    color: Colors.white.withOpacity(0.5)),
-              ),
               const SizedBox(height: 14),
               Align(
                 alignment: Alignment.centerRight,
