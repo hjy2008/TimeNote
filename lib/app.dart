@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'core/app_settings.dart';
 import 'core/theme/app_theme.dart';
 import 'data/repositories/channel_repository.dart';
 import 'data/repositories/schedule_repository.dart';
@@ -19,17 +20,27 @@ class TasksApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '日程',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
-      themeMode: ThemeMode.system,
-      home: HomePage(
-        repository: repository,
-        channelRepository: channelRepository,
-        pipeline: pipeline,
-      ),
+    // 主题模式跟随设置页的「外观」选项（浅色 / 深色 / 跟随系统），即时生效
+    return ListenableBuilder(
+      listenable: AppSettings.instance,
+      builder: (context, _) {
+        return MaterialApp(
+          title: '日程',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          themeMode: switch (AppSettings.instance.themeMode) {
+            'light' => ThemeMode.light,
+            'dark' => ThemeMode.dark,
+            _ => ThemeMode.system,
+          },
+          home: HomePage(
+            repository: repository,
+            channelRepository: channelRepository,
+            pipeline: pipeline,
+          ),
+        );
+      },
     );
   }
 }

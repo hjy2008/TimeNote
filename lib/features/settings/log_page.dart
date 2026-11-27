@@ -37,6 +37,37 @@ class _LogPageState extends State<LogPage> {
     });
   }
 
+  /// 清空确认：清空后不可恢复
+  void _confirmClear() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor:
+            context.isDark ? const Color(0xFF1A2350) : const Color(0xFFE6EBF8),
+        title: Text('清空日志',
+            style: TextStyle(color: context.fg(1), fontSize: 17)),
+        content: Text('将清除全部处理记录与统计计数，此操作不可恢复。',
+            style: TextStyle(color: context.fg(0.70), fontSize: 14)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text('取消', style: TextStyle(color: context.fg(0.70))),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              ActivityLog.instance.clear();
+            },
+            child: const Text('清空',
+                style: TextStyle(
+                    color: Color(0xFFFF6B6B),
+                    fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return GlassBackground(
@@ -49,7 +80,7 @@ class _LogPageState extends State<LogPage> {
                 padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
                 child: Row(
                   children: [
-                    LiquidGlass(
+                    GlassCard(
                       radius: 18,
                       blur: 14,
                       padding: EdgeInsets.all(9),
@@ -61,6 +92,25 @@ class _LogPageState extends State<LogPage> {
                     Text('日志',
                         style: TextStyle(
                             fontSize: 16, color: context.fg(1))),
+                    Spacer(),
+                    GlassCard(
+                      radius: 16,
+                      tint: 0.14,
+                      padding: EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      onTap: _confirmClear,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.delete_sweep_outlined,
+                              size: 15, color: context.fg(0.85)),
+                          SizedBox(width: 5),
+                          Text('清空',
+                              style: TextStyle(
+                                  fontSize: 13, color: context.fg(0.85))),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -77,7 +127,7 @@ class _LogPageState extends State<LogPage> {
                         _title('处理记录 · ${log.entries.length}'),
                         SizedBox(height: 10),
                         if (log.entries.isEmpty)
-                          LiquidGlass(
+                          GlassCard(
                             radius: 20,
                             padding: EdgeInsets.all(20),
                             child: Text(
@@ -104,7 +154,7 @@ class _LogPageState extends State<LogPage> {
 
   Widget _statusCard(ActivityLog log) {
     final active = widget.channelRepository.active;
-    return LiquidGlass(
+    return GlassCard(
       radius: 24,
       padding: EdgeInsets.all(20),
       child: Column(
@@ -161,7 +211,7 @@ class _LogPageState extends State<LogPage> {
         : '${(e.confidence! * 100).toStringAsFixed(0)}%';
     return Padding(
       padding: EdgeInsets.only(bottom: 10),
-      child: LiquidGlass(
+      child: GlassCard(
         radius: 18,
         blur: 14,
         tint: 0.12,

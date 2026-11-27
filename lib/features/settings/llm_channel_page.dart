@@ -221,7 +221,7 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
         padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
         child: Row(
           children: [
-            LiquidGlass(
+            GlassCard(
               radius: 18,
               blur: 14,
               padding: EdgeInsets.all(9),
@@ -247,7 +247,7 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
                 fontWeight: FontWeight.w600)),
       );
 
-  Widget _card(List<Widget> children) => LiquidGlass(
+  Widget _card(List<Widget> children) => GlassCard(
         radius: 24,
         padding: EdgeInsets.all(18),
         child: Column(
@@ -319,7 +319,7 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
   Widget _headersSection() {
     return Column(
       children: [
-        LiquidGlass(
+        GlassCard(
           radius: 20,
           padding: EdgeInsets.symmetric(horizontal: 18, vertical: 6),
           onTap: () => setState(() => _showHeaders = !_showHeaders),
@@ -338,7 +338,7 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
         ),
         if (_showHeaders) ...[
           SizedBox(height: 10),
-          LiquidGlass(
+          GlassCard(
             radius: 20,
             padding: EdgeInsets.all(16),
             child: Column(
@@ -457,7 +457,7 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
 
   Widget _saveButton() => SizedBox(
         width: double.infinity,
-        child: LiquidGlass(
+        child: GlassCard(
           radius: 18,
           tint: 0.30,
           blur: 16,

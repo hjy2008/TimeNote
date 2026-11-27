@@ -12,10 +12,23 @@ class AppSettings extends ChangeNotifier {
   ///   false = 松手时按当前高亮项结算，菜单随即消失
   bool longPressMenuPersist = true;
 
+  /// 主题模式：'system' = 跟随系统（默认），'light' = 浅色，'dark' = 深色
+  String themeMode = 'system';
+
   Future<void> load() async {
     final v = await AppDatabase.instance.getSetting('long_press_menu_persist');
     longPressMenuPersist = v != '0';
+    final t =
+        await AppDatabase.instance.getSetting('theme_mode');
+    themeMode = (t == 'light' || t == 'dark') ? t : 'system';
     notifyListeners();
+  }
+
+  Future<void> setThemeMode(String value) async {
+    if (themeMode == value) return;
+    themeMode = value;
+    notifyListeners();
+    await AppDatabase.instance.setSetting('theme_mode', value);
   }
 
   Future<void> setLongPressMenuPersist(bool value) async {

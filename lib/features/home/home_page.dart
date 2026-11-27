@@ -108,6 +108,7 @@ class HomePage extends StatelessWidget {
               ],
             ),
           ),
+          // 主界面右上角：保留液态玻璃（含按压挤压/回弹动效）
           LiquidGlass(
             radius: 20,
             blur: 16,
@@ -124,6 +125,7 @@ class HomePage extends StatelessWidget {
             ),
           ),
           SizedBox(width: 10),
+          // 主界面右上角：设置入口，保留液态玻璃动效
           LiquidGlass(
             radius: 20,
             blur: 16,
@@ -146,7 +148,7 @@ class HomePage extends StatelessWidget {
     return Center(
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 32),
-        child: LiquidGlass(
+        child: GlassCard(
           radius: 28,
           refract: true,
           padding: EdgeInsets.all(28),
@@ -186,6 +188,7 @@ class HomePage extends StatelessWidget {
   }
 
   Widget _glassFab(BuildContext context) {
+    // 主界面右下角：新建悬浮按钮，保留液态玻璃动效
     return LiquidGlass(
       radius: 22,
       blur: 18,
@@ -241,7 +244,7 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
       alignment: Alignment.bottomCenter,
       child: Padding(
         padding: EdgeInsets.fromLTRB(16, 0, 16, bottom + 28),
-        child: LiquidGlass(
+        child: GlassCard(
           radius: 26,
           blur: 26,
           tint: 0.24,
@@ -287,7 +290,7 @@ class _ManualInputSheetState extends State<_ManualInputSheet> {
               SizedBox(height: 14),
               Align(
                 alignment: Alignment.centerRight,
-                child: LiquidGlass(
+                child: GlassCard(
                   radius: 14,
                   tint: 0.3,
                   blur: 12,

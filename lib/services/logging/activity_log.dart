@@ -61,6 +61,19 @@ class ActivityLog extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 清空全部处理记录与统计计数（日志页「清空」按钮）
+  void clear() {
+    _entries.clear();
+    received = 0;
+    rejected = 0;
+    detected = 0;
+    extracted = 0;
+    failed = 0;
+    lastEventAt = null;
+    lastError = null;
+    notifyListeners();
+  }
+
   void record(PipelineEvent e) {
     final notif = e.notification;
     switch (e.stage) {

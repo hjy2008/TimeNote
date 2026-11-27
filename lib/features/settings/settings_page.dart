@@ -62,6 +62,8 @@ class _SettingsPageState extends State<SettingsPage> {
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 165), child: _longPressSection()),
               SizedBox(height: 18),
+              FadeSlideIn(delay: Duration(milliseconds: 178), child: _themeSection()),
+              SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 190), child: _logSection()),
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 240), child: _aboutSection()),
@@ -74,6 +76,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _topBar() => Row(
         children: [
+          // 设置界面左上角：返回按钮，保留液态玻璃动效
           LiquidGlass(
             radius: 18,
             blur: 14,
@@ -93,7 +96,7 @@ class _SettingsPageState extends State<SettingsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _sectionTitle('识别阈值'),
-          LiquidGlass(
+          GlassCard(
             radius: 22,
             padding: EdgeInsets.all(20),
             child: Column(
@@ -135,7 +138,7 @@ class _SettingsPageState extends State<SettingsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _sectionTitle('通知权限'),
-          LiquidGlass(
+          GlassCard(
             radius: 22,
             padding: EdgeInsets.all(20),
             child: Column(
@@ -169,7 +172,7 @@ class _SettingsPageState extends State<SettingsPage> {
             listenable: widget.channelRepository,
             builder: (context, _) {
               final active = widget.channelRepository.active;
-              return LiquidGlass(
+              return GlassCard(
                 radius: 22,
                 padding: EdgeInsets.all(20),
                 child: Column(
@@ -239,7 +242,7 @@ class _SettingsPageState extends State<SettingsPage> {
             listenable: AppSettings.instance,
             builder: (context, _) {
               final persist = AppSettings.instance.longPressMenuPersist;
-              return LiquidGlass(
+              return GlassCard(
                 radius: 22,
                 padding: EdgeInsets.all(20),
                 child: Column(
@@ -266,6 +269,59 @@ class _SettingsPageState extends State<SettingsPage> {
                         SizedBox(width: 10),
                         _choice(!persist, '松手消失', () {
                           AppSettings.instance.setLongPressMenuPersist(false);
+                        }),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      );
+
+  /// 外观：浅色 / 深色 / 跟随系统（持久化，切换即时生效）
+  Widget _themeSection() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('外观'),
+          ListenableBuilder(
+            listenable: AppSettings.instance,
+            builder: (context, _) {
+              final mode = AppSettings.instance.themeMode;
+              return GlassCard(
+                radius: 22,
+                padding: EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('主题',
+                        style: TextStyle(fontSize: 15, color: context.fg(1))),
+                    SizedBox(height: 6),
+                    Text(
+                      mode == 'light'
+                          ? '当前：浅色（晨雾蓝灰背景）'
+                          : mode == 'dark'
+                              ? '当前：深色（深空蓝紫背景）'
+                              : '当前：跟随系统深浅色自动切换',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.5,
+                          color: context.fg(0.6)),
+                    ),
+                    SizedBox(height: 14),
+                    Row(
+                      children: [
+                        _choice(mode == 'light', '浅色', () {
+                          AppSettings.instance.setThemeMode('light');
+                        }),
+                        SizedBox(width: 10),
+                        _choice(mode == 'dark', '深色', () {
+                          AppSettings.instance.setThemeMode('dark');
+                        }),
+                        SizedBox(width: 10),
+                        _choice(mode == 'system', '跟随系统', () {
+                          AppSettings.instance.setThemeMode('system');
                         }),
                       ],
                     ),
@@ -310,7 +366,7 @@ class _SettingsPageState extends State<SettingsPage> {
             builder: (context, _) {
               final log = ActivityLog.instance;
               final latest = log.entries.take(2).toList();
-              return LiquidGlass(
+              return GlassCard(
                 radius: 22,
                 padding: EdgeInsets.all(20),
                 child: Column(
@@ -419,7 +475,7 @@ class _SettingsPageState extends State<SettingsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _sectionTitle('关于'),
-          LiquidGlass(
+          GlassCard(
             radius: 22,
             padding: EdgeInsets.all(20),
             child: Column(
@@ -445,7 +501,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 color: context.fg(0.55))),
       );
 
-  Widget _actionButton(String label, VoidCallback onTap) => LiquidGlass(
+  Widget _actionButton(String label, VoidCallback onTap) => GlassCard(
         radius: 14,
         tint: 0.28,
         blur: 10,

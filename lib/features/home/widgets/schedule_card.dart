@@ -57,7 +57,7 @@ class ScheduleCard extends StatelessWidget {
     return RepaintBoundary(
       child: Padding(
         padding: EdgeInsets.only(bottom: 14),
-        child: LiquidGlass(
+        child: GlassCard(
           onTap: onTap,
           refract: true,
           blur: 12,

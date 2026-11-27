@@ -22,7 +22,7 @@ class DetailPage extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  LiquidGlass(
+                  GlassCard(
                     radius: 18,
                     blur: 14,
                     padding: EdgeInsets.all(9),
@@ -38,7 +38,7 @@ class DetailPage extends StatelessWidget {
                 ],
               ),
               SizedBox(height: 20),
-              LiquidGlass(
+              GlassCard(
                 radius: 26,
                 padding: EdgeInsets.all(22),
                 child: Column(
@@ -66,7 +66,7 @@ class DetailPage extends StatelessWidget {
               SizedBox(height: 14),
               if (item.description != null &&
                   item.description!.isNotEmpty) ...[
-                LiquidGlass(
+                GlassCard(
                   radius: 22,
                   padding: EdgeInsets.all(20),
                   child: Column(
@@ -87,7 +87,7 @@ class DetailPage extends StatelessWidget {
                 ),
                 SizedBox(height: 14),
               ],
-              LiquidGlass(
+              GlassCard(
                 radius: 22,
                 padding: EdgeInsets.all(20),
                 child: Column(

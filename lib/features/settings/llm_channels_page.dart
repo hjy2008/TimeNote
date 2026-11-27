@@ -30,7 +30,7 @@ class LlmChannelsPage extends StatelessWidget {
                     padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
                     child: Row(
                       children: [
-                        LiquidGlass(
+                        GlassCard(
                           radius: 18,
                           blur: 14,
                           padding: EdgeInsets.all(9),
@@ -47,7 +47,7 @@ class LlmChannelsPage extends StatelessWidget {
                                 fontWeight: FontWeight.w700,
                                 color: context.fg(1))),
                         Spacer(),
-                        LiquidGlass(
+                        GlassCard(
                           radius: 18,
                           blur: 14,
                           padding: EdgeInsets.all(9),
@@ -92,7 +92,7 @@ class LlmChannelsPage extends StatelessWidget {
   Widget _empty(BuildContext context) => Center(
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: 32),
-          child: LiquidGlass(
+          child: GlassCard(
             radius: 26,
             padding: EdgeInsets.all(26),
             child: Column(
@@ -113,7 +113,7 @@ class LlmChannelsPage extends StatelessWidget {
                         height: 1.5,
                         color: context.fg(0.65))),
                 SizedBox(height: 16),
-                LiquidGlass(
+                GlassCard(
                   radius: 14,
                   tint: 0.3,
                   padding:
@@ -180,7 +180,7 @@ class _ChannelTileState extends State<_ChannelTile> {
     final active = widget.repository.active?.id == c.id;
     return Padding(
       padding: EdgeInsets.only(bottom: 14),
-      child: LiquidGlass(
+      child: GlassCard(
         radius: 22,
         padding: EdgeInsets.all(18),
         onTap: widget.onEdit,

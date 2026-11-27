@@ -308,6 +308,105 @@ class _LiquidGlassState extends State<LiquidGlass>
   }
 }
 
+/// ─────────────────────────────────────────────────────────────
+/// 卡片样式控件：普通半透明卡片，无模糊、无折射、无液态物理。
+///
+/// 液态玻璃（LiquidGlass 及其按压动效）只保留给三处：
+///   · 主界面右上角（计数徽章 / 设置按钮）
+///   · 主界面右下角（新建悬浮按钮）
+///   · 设置界面左上角（返回按钮）
+/// 其余界面元素一律使用本卡片样式。
+///
+/// blur / tint / refract / shadow 为兼容 LiquidGlass 的旧参数，
+/// 卡片样式下不产生模糊或折射效果（仅 tint 参与填充不透明度）。
+/// ─────────────────────────────────────────────────────────────
+class GlassCard extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final VoidCallback? onTap;
+
+  // 兼容旧调用点的参数
+  final double blur; // 忽略
+  final double tint;
+  final bool refract; // 忽略
+  final bool shadow;
+
+  // 长按菜单接线（如 ScheduleCard 的 GlassMenu）
+  final void Function(Rect globalRect)? onLongPressStart;
+  final void Function(Offset globalPos)? onLongPressMove;
+  final void Function(Offset globalPos)? onLongPressEnd;
+
+  const GlassCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.radius = 24,
+    this.tint = 0.18,
+    this.blur = 0,
+    this.refract = false,
+    this.shadow = true,
+    this.onTap,
+    this.onLongPressStart,
+    this.onLongPressMove,
+    this.onLongPressEnd,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isDark;
+    final fill = dark
+        ? Colors.white.withOpacity(0.06 + 0.10 * tint.clamp(0.0, 0.5))
+        : Colors.white.withOpacity(0.52 + 0.12 * tint.clamp(0.0, 0.5));
+    final border = dark ? Colors.white.withOpacity(0.14) : AppTheme.ink.withOpacity(0.10);
+
+    Widget card = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: border, width: 1),
+        boxShadow: shadow
+            ? [
+                BoxShadow(
+                  color: dark
+                      ? Colors.black.withOpacity(0.30)
+                      : Colors.black.withOpacity(0.08),
+                  blurRadius: 20,
+                  offset: Offset(0, 8),
+                ),
+              ]
+            : null,
+      ),
+      child: child,
+    );
+
+    final longPress = onLongPressStart != null ||
+        onLongPressMove != null ||
+        onLongPressEnd != null;
+    if (onTap == null && !longPress) return card;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      onLongPressStart: onLongPressStart == null
+          ? null
+          : (d) {
+              final ro = context.findRenderObject();
+              final rect = ro is RenderBox && ro.hasSize
+                  ? ro.localToGlobal(Offset.zero) & ro.size
+                  : Rect.zero;
+              onLongPressStart!(rect);
+            },
+      onLongPressMoveUpdate:
+          onLongPressMove == null ? null : (d) => onLongPressMove!(d.globalPosition),
+      onLongPressEnd:
+          onLongPressEnd == null ? null : (d) => onLongPressEnd!(d.globalPosition),
+      child: card,
+    );
+  }
+}
+
 /// 高光描边
 class _SpecularBorderPainter extends CustomPainter {
   final double radius;
