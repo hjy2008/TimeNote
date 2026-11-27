@@ -3,7 +3,7 @@
 > 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 卡片式界面呈现。
 > 全流程低功耗：最耗电的大模型只在「确实是日程」时被调用，本地判定单条仅约 6ms。
 
-> **当前版本：2.7.0**（`2.7.0+11`）。
+> **当前版本：2.8.0**（`2.8.0+12`）。
 > **版本规则**：每新增一个功能，次版本号（第二位）+1（如 2.1.0 → 2.2.0）；每修复一个 bug，修订号（第三位）+1（如 2.1.0 → 2.1.1）；同时有功能与修复时按功能走次版本号；`+` 后的构建号每次发版 +1。
 
 <p align="center">
@@ -100,6 +100,7 @@ tasks-flutter/
 │       ├── home/widgets/schedule_card.dart  # 日程卡片
 │       ├── home/widgets/swipe_actions.dart  # ★右滑完成 / 左滑删除 手势层
 │       ├── home/widgets/pinned_section.dart # ★「最近」置顶切换动画
+│       ├── home/widgets/notification_status_chip.dart # ★日程页通知服务状态条（点按刷新 / 自动重连）
 │       ├── detail/detail_page.dart          # 详情
 │       └── settings/
 │           ├── settings_page.dart           # 设置（阈值/权限/消息保障/渠道/外观/日志）
@@ -131,6 +132,7 @@ tasks-flutter/
 │   ├── pinned_animation_test.dart           # ★置顶切换动画回归
 │   ├── schedule_notifier_test.dart          # ★成功添加日程通知 / 优先级按钮
 │   ├── message_guard_test.dart              # ★消息保障状态 / 系统跳转 / 确认持久化
+│   ├── home_notification_status_test.dart   # ★日程页通知状态条 三态 / 点按刷新 / 自动重连
 │   └── support/test_fakes.dart              # 测试假仓库 / 测试窗口工具
 └── tools/
     ├── export_onnx.py                       # 模型导出 + 数值验证
@@ -179,6 +181,7 @@ tasks-flutter/
 - **背景**：纯静态——深浅色渐变 + 极淡点阵 + 暗角，零动画、零离屏捕获，空闲时 GPU 负载为 0。
 - **长按菜单（GlassMenu）**：干净卡片菜单，图标 + 文案 + 分隔线；长按弹出瞬间给一次实体震动（`HapticFeedback.mediumImpact`），弹出动画 140ms `easeOutCubic` 快弹（前快后缓，起始 0.90 缩放 + 10px 位移）；支持「松手保留 / 松手消失」两种模式（设置页可切换）。
 - **消息保障（后台保活）**：设置 →「消息保障」集中管理 4 个开关——通知使用权（实时查）、后台白名单（实时查，没加入时一键弹「忽略电池优化」系统确认框）、自启动 / 关联启动（Android 没有查询接口，按厂商拉起安全中心 / 手机管家对应页面，跳转失败回退应用详情，返回后点「我已开启」记录确认）。顶部显示「消息保障 x/4」进度，进页面 / 从系统设置返回自动刷新；通知监听断开时，**进 App、进本页、以及 App 运行期间**都会自动请求系统重连（2.7.0 起运行期每 15s 巡检，断开后按退避持续重试直到成功）；全部开启后重启手机、清理后台也不容易漏通知。
+- **首页通知状态条**：日程主页标题下方常驻一个小条，实时显示通知服务状态——「通知使用权未开启」（红）/「通知监听未连接」（黄：权限开着但系统没把监听服务绑上）/「通知监听已连接」（绿）。**点按小条即刷新**：重新查询系统状态；已授权但未连接时还会自动请求系统重绑，等待约 1.2s 后再查一次，连上变绿、失败保留「未连接」可再点重试。刷新中显示「正在刷新通知状态…」并防连点；从系统设置返回（App 恢复前台）也会自动重查。首帧还没拿到系统状态时显示「正在检查通知状态…」，不会先闪一下「未授权」。
 - **最近置顶**：「最近」只从**未完成**的日程里选距今天最近的一条（同距离未来优先于过去；仍相同则按**接收到消息的时间先后**，先收到的优先）。把置顶那条标记完成后自动顺延给下一条最近的，取消完成又会回到置顶；完成 / 取消完成即时生效。
 - **置顶切换动画**：置顶换人时新旧卡片交叉过渡——新卡片从上方轻落 + 淡入放大，旧卡片淡出收缩（`AnimatedSwitcher` 360ms）；卡片高度不同用 `AnimatedSize` 平滑过渡；「最近」图标做一次放大脉冲、文字闪一下蓝色微光，提醒「置顶换人了」。动画只在置顶真的变化时触发（标记非置顶日程不会触发），封装在 `home/widgets/pinned_section.dart`，新增 `pinned_animation_test.dart` 回归测试。
 - **优先级**：每条日程分「紧急（红）/ 中等（黄）/ 一般（蓝）」三档，颜色体现在卡片左侧图标（完成后变灰）；识别出的日程默认「一般（蓝）」。过滤器第二行可按优先级筛选（与完成状态可叠加，点已选中的再点一次取消筛选）；详情页有三档选择器，卡片长按菜单也能直接「设为紧急 / 设为中等 / 设为一般」，SQLite 持久化（`schedules.priority`，DB v4，旧数据统一回落为「一般」）。
@@ -242,7 +245,7 @@ python tools/verify_onnx.py        # 独立验证
 
 ```bash
 flutter analyze          # 要求 error 数为 0（info/warning 不阻塞）
-flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 / 消息保障 共 56 例
+flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 / 消息保障 / 通知状态条 共 66 例
 ```
 
 > Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
@@ -263,6 +266,7 @@ flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动�
 
 ## 8.5 更新日志（近期 git 变更）
 
+- **首页通知状态条 + 点按刷新（2.8.0）**：日程主页标题下方新增通知服务状态小条（`home/widgets/notification_status_chip.dart`，由 `HomePage` 头部接入）——三态显示「通知使用权未开启」（红）/「通知监听未连接」（黄，权限开着但系统没绑上，App 更新后常见）/「通知监听已连接」（绿），数据来自 `MessageGuardController.getState` 实时查询。**点按小条 = 重新查询**；已授权但未连接时自动 `rebindListener`（原生 `requestRebind`），等待 `healDelay`（默认 1200ms、测试注入 0）后再 `load()` 一次刷新结果；失败保留「未连接」可再点重试。刷新中显示「正在刷新通知状态…」+ 刷新图标单次旋转（有限动画），用 `_refreshFuture` 串行化请求，连点 / 切前台不会并发查询；首帧查询未完成显示「正在检查通知状态…」避免误报未授权；App 恢复前台也自动重查。`HomePage` 新增可选参数 `guardController` / `guardHealDelay`（默认全局单例与 1.2s）。新增 `test/home_notification_status_test.dart`（10 例，共 56 → 66 例）：三态显示、点按重查、自动重连 + 等待后重查、重连失败保持 / 重试成功、刷新中防重入、首帧不误报、resumed 刷新、首页集成。
 - **通知监听守护：运行期持续巡检 + 自动重连直到成功（2.7.0）**：新增原生 `ListenerWatchdog.kt`，App 运行期间（`MainActivity.onCreate` / 通知监听服务 `onCreate` 启动）每 15s 巡检一次「通知使用权是否开着、监听服务是否真的连上」；一旦发现已授权但未连接，立即 `requestRebind` 并按 3s→6s→12s→24s→30s 退避持续重试，**直到连上为止**，连上后恢复常规巡检；权限没开时不重连（等用户开启，页面仍可引导）。巡检只读一次系统设置 + 进程内静态标记，不轮询通知内容，开销可忽略。效果：打开 App 后不用再管通知权限，监听断了会自动恢复。
 - **自动重连双触发：进 App + 进页面（2.6.2）**：自动重连做成两处都会触发——① 进入 App（冷启动 / 前台恢复，`MainActivity.onResume` → `ListenerRebinder.healIfNeeded`，已授权但没连上时 `requestRebind`，30s 冷却）；② 进入「消息保障」页面（`initState` / 前台恢复自动 `rebindListener`，1.2s 后刷新状态），两处都不改用户授权、不需要手动开关；仍连不上时页面给「重新连接 / 去系统设置」手动兜底。
 - **更新后通知监听自愈（2.6.1，修 bug）**：覆盖安装后，部分 ROM（实测 vivo / Android 17）不会自动把 `NotificationListenerService` 重新绑上——通知使用权明明还开着，但时笺收不到通知，必须去系统设置把「通知使用权」关掉再打开才恢复。新增原生 `ListenerRebinder.kt`：用公开 API `NotificationListenerService.requestRebind()`（API 24+，官方明确它是未连接时唯一可安全调用的方法）在 ① `PackageReplacedReceiver`（`ACTION_MY_PACKAGE_REPLACED`，App 更新完成）和 ② `MainActivity.onResume`（打开 App 时发现已授权但没连上）静默请求系统重绑，30s 冷却 + 最多 3 次重试，不改用户授权、不需要手动开关；若检查到授权确实被系统清掉，则发「需要重新开启通知使用权」通知，点按直达系统授权页（2.6.0 升级上来时还没有 `was_granted` 记录，用通知队列文件是否存在推断曾授权 / 收到过通知）。`ScheduleNotificationListener` 增加 `connected` 静态状态，`getState` 增加 `listenerConnected`；消息保障页「通知使用权」卡片区分「已开启 / 未连接」，进入页面自动重连，仍失败给「重新连接 / 去系统设置」手动兜底；设置页摘要同步显示「监听未连接」。`test/message_guard_test.dart` 新增 4 例（共 52 → 56 例），manifest 增加 `MY_PACKAGE_REPLACED` receiver。
