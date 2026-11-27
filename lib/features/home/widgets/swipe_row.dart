@@ -267,10 +267,11 @@ class _SwipeRowState extends State<SwipeRow> with TickerProviderStateMixin {
                 child: Stack(
                   children: [
                     // 背景操作区：删除（红） + 完成（绿），各占一条露出条
+                    // 完成侧沿用旧版样式：红色底 + 绿色「标记完成」图标文字
                     if (doneDist > 0)
                       actionStrip(
                         width: doneDist,
-                        color: const Color(0xFF00C2A8),
+                        color: const Color(0xFFFF3B30),
                         action: _doneAction(),
                         onRight: _deleteDir > 0,
                       ),
