@@ -3,7 +3,7 @@
 > 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 卡片式界面呈现。
 > 全流程低功耗：最耗电的大模型只在「确实是日程」时被调用，本地判定单条仅约 6ms。
 
-> **当前版本：2.13.0**（`2.13.0+20`）。
+> **当前版本：2.14.0**（`2.14.0+21`）。
 > **版本规则**：每新增一个功能，次版本号（第二位）+1（如 2.1.0 → 2.2.0）；每修复一个 bug，修订号（第三位）+1（如 2.1.0 → 2.1.1）；同时有功能与修复时按功能走次版本号；`+` 后的构建号每次发版 +1。
 
 <p align="center">
@@ -30,7 +30,7 @@
 8. **回收站**：在主页删掉的日程先进回收站（软删除，不丢数据）——主页左下角按钮进入，**左右滑动都能恢复**，**长按按住**（红色进度条走满）才永久删除。恢复 / 永久删除后列表与计数即时刷新，**不弹底部提示条**。
 9. **意见反馈**：设置 → 关于里的「意见反馈」点按直接跳到邮件 App 的写邮件界面（收件人 / 标题已填好）。
 10. **首次使用指引（2.13.0）**：第一次打开自动进入 4 页引导——时笺怎么把通知变成日程 → 打开通知使用权 → 后台保活（常驻 / 白名单 / 自启动）→ 日常手势。可随时跳过；看过后记录到 SQLite 不再打扰，设置 → 关于 → 使用指引可重看。
-11. **通知监听保活（2.13.0）**：新增「后台常驻」前台服务——常驻一条静音通知把进程钉在前台优先级，再配合「断开即时重绑 → 15 分钟定时巡检 → 开机 / 更新自愈」三层兜底，后台不再「用着用着就收不到通知」。消息保障页可开关，默认开启。
+11. **通知监听保活（2.14.0：独立进程 + 五层兜底）**：2.13.0 的「后台常驻」服务跟主界面同进程，用户从最近任务**划掉时笺**时会被连坐——常驻通知消失、监听断掉。2.14.0 把常驻服务搬进**独立进程 `:keepalive`**：划掉最近任务只杀主界面进程，常驻通知和监听巡检都还在；主进程的监听掉了，常驻服务的 watchdog 在 1 分钟内 `requestRebind` 把主进程重新叫起来。再叠加 15 秒快速复活、15 分钟巡检闹钟、JobScheduler 持久任务、开机 / 更新自愈，后台不再「用着用着就收不到通知」。消息保障页可开关，默认开启。
 
 ---
 
@@ -117,25 +117,26 @@ tasks-flutter/
 │       ├── detail/detail_page.dart          # 详情
 │       └── settings/
 │           ├── settings_page.dart           # 设置（阈值/权限/消息保障/渠道/外观/日志）
-│           ├── message_guard_page.dart      # ★消息保障中心（4 个系统开关）
+│           ├── message_guard_page.dart      # ★消息保障中心（5 项系统开关 + 保活说明）
 │           ├── log_page.dart                # 日志页（处理记录 + 清空）
 │           ├── llm_channels_page.dart       # 渠道列表
 │           └── llm_channel_page.dart        # ★「添加渠道」表单（复刻参考图）
 ├── android/app/src/main/
-│   ├── AndroidManifest.xml                  # 通知服务 / 后台常驻服务 / 保活闹钟 / 开机自愈声明
+│   ├── AndroidManifest.xml                  # 通知服务 / 独立进程常驻服务 / 保活巡检 / 开机自愈声明
 │   └── kotlin/com/example/tasks_flutter/
 │       ├── MainActivity.kt                  # 通道注册 / 启动守护 / 前台恢复时重绑 + 拉起常驻服务
 │       ├── MessageGuard.kt                  # ★自启动/关联启动/电池优化跳转 + 监听连接状态 + 后台常驻开关
 │       ├── ListenerRebinder.kt              # ★requestRebind 自愈 + 授权丢失提醒
 │       ├── ListenerWatchdog.kt              # ★运行期守护：巡检监听状态，断开就重连直到成功
-│       ├── KeepAlive.kt                     # ★保活总控：常驻服务开关 / 断开重试 / 定时闹钟
-│       ├── KeepAliveService.kt              # ★后台常驻前台服务（静音常驻通知）
-│       ├── KeepAliveAlarmReceiver.kt        # ★15 分钟巡检：进程被杀后的自愈入口
-│       ├── BootReceiver.kt                  # ★开机后恢复巡检闹钟 + 请求重绑
+│       ├── KeepAlive.kt                     # ★保活总控：跨进程开关/心跳文件 / 快速复活 / 15 分钟闹钟 / JobScheduler
+│       ├── KeepAliveService.kt              # ★后台常驻前台服务（独立进程 :keepalive，含心跳巡检）
+│       ├── KeepAliveJobService.kt           # ★保活周期任务（JobScheduler，persisted，重启自动恢复）
+│       ├── KeepAliveAlarmReceiver.kt        # ★15 分钟巡检 / 15 秒快速复活（进程被杀后的自愈入口）
+│       ├── BootReceiver.kt                  # ★开机后拉起常驻服务 + 恢复巡检 + 请求重绑
 │       ├── PackageReplacedReceiver.kt       # ★App 更新后自动重绑通知监听 + 恢复常驻
 │       ├── ScheduleActionReceiver.kt        # ★通知按钮（改优先级 / 删除）回调
 │       ├── PendingScheduleActionStore.kt    # ★通知按钮动作队列（App 没运行也能补上）
-│       └── ScheduleNotificationListener.kt  # 通知监听服务（上报连接状态 / 断开自动重绑）
+│       └── ScheduleNotificationListener.kt  # 通知监听服务（上报连接状态 / 写监听心跳 / 断开自动重绑）
 ├── assets/models/
 │   ├── structbert_zeroshot.onnx             # 33.5MB 端侧模型
 │   └── vocab.txt                            # 词表
@@ -202,10 +203,10 @@ tasks-flutter/
 
 - **卡片质感（GlassCard）**：半透明填充（深浅色自适应）+ 细描边 + 轻投影；无模糊、无折射、无着色器，渲染开销极低。
 - **首次使用指引（2.13.0）**：第一次打开 App 先进入 4 页引导——① 时笺怎么把通知变成日程；② 必做：打开通知使用权（带「去打开」按钮，直达系统页）；③ 建议：后台常驻 / 后台白名单 / 自启动；④ 日常手势（右滑完成、左滑删除、长按菜单、左下回收站、右下手动输入）。可「跳过」；看过后写入 SQLite（`onboarding_done`），之后启动直接进主页；设置 → 关于 → 使用指引可随时重看（从设置打开时按钮变「关闭 / 完成」）。
-- **通知监听保活（2.13.0）**：Android 的 `NotificationListenerService` 只是「被系统绑定」，进程一旦被 ROM 省电策略 / 内存回收杀掉，监听就断，而且没有代码能立刻重连——这就是「用着用着收不到通知」的根因。2.13.0 加了三层：① **后台常驻前台服务**（`KeepAliveService`，`specialUse` 类型 + IMPORTANCE_MIN 静音通知，把进程钉在前台优先级，用户可在消息保障页关闭）；② **断开即时重绑**（`onListenerDisconnected` → `requestRebind`，1s→2s→4s→8s 退避最多 8 次）；③ **15 分钟 InexactRepeating 闹钟巡检**（进程已被杀时由广播拉起进程再重绑；开机 / App 更新后由 `BootReceiver` / `PackageReplacedReceiver` 重新排期）。任何一步被 ROM 拦截都静默降级，不崩溃。
+- **通知监听保活（2.13.0 → 2.14.0 独立进程）**：Android 的 `NotificationListenerService` 只是「被系统绑定」，进程一旦被 ROM 省电策略 / 内存回收 / 用户「划掉最近任务」杀掉，监听就断。2.13.0 加了三层（前台常驻服务 / 断开即时重绑 / 15 分钟闹钟巡检），但常驻服务与主界面同进程，**划掉时笺时会被一起移除**。2.14.0 把它搬进独立进程 `:keepalive` 并补成五层：① **独立进程前台常驻服务**（`KeepAliveService`，`specialUse` + IMPORTANCE_MIN 静音通知，`stopWithTask=false`，`START_STICKY`）——划掉最近任务只杀主界面进程，常驻通知和巡检继续；② **断开即时重绑**（`onListenerDisconnected` → `requestRebind`，1s→2s→4s→8s 最多 8 次）；③ **跨进程心跳巡检**——主进程监听每 15s 写一次心跳文件、`:keepalive` 服务每 20s 写服务心跳，监听心跳超过 60s 没更新（主进程被杀/监听断了）就由常驻服务立即 `requestRebind`，把恢复时间从 15 分钟压到 1 分钟内；④ **15 秒快速复活 + 15 分钟巡检闹钟**（`setAndAllowWhileIdle` + `InexactRepeating`，进程被杀后由广播拉起 `:keepalive` 进程再重试）；⑤ **JobScheduler persisted 周期任务 + 开机 / 更新自愈**（重启后系统自动恢复任务；`ACTION_BOOT_COMPLETED` / `ACTION_MY_PACKAGE_REPLACED` 属于 Android 12+ 允许后台启动前台服务的官方豁免，开机和覆盖安装后直接拉起常驻服务）。任何一步被 ROM 拦截都静默降级，不崩溃。
 - **背景**：纯静态——深浅色渐变 + 极淡点阵 + 暗角，零动画、零离屏捕获，空闲时 GPU 负载为 0。
 - **长按菜单（GlassMenu）**：干净卡片菜单，图标 + 文案 + 分隔线；长按弹出瞬间给一次实体震动（`HapticFeedback.mediumImpact`），弹出动画 140ms `easeOutCubic` 快弹（前快后缓，起始 0.90 缩放 + 10px 位移）；支持「松手保留 / 松手消失」两种模式（设置页可切换）。
-- **消息保障（后台保活）**：设置 →「消息保障」集中管理 5 个开关——通知使用权（实时查）、后台常驻（2.13.0：App 自己的前台服务，默认开，关闭后立即停止并撤掉静音通知）、后台白名单（实时查，没加入时一键弹「忽略电池优化」系统确认框）、自启动 / 关联启动（Android 没有查询接口，按厂商拉起安全中心 / 手机管家对应页面，跳转失败回退应用详情，返回后点「我已开启」记录确认）。顶部显示「消息保障 x/5」进度，进页面 / 从系统设置返回自动刷新；通知监听断开时，**进 App、进本页、以及 App 运行期间**都会自动请求系统重连（2.7.0 起运行期每 15s 巡检，断开后按退避持续重试直到成功；2.13.0 增加常驻服务 + 15 分钟定时巡检）；全部开启后重启手机、清理后台也不容易漏通知。vivo / iQOO 额外提示「设置 → 电池 → 后台耗电管理 → 允许后台高耗电」。
+- **消息保障（后台保活）**：设置 →「消息保障」集中管理 5 个开关——通知使用权（实时查）、后台常驻（2.13.0 起 App 自己的前台服务，默认开，关闭后立即停止并撤掉静音通知；**2.14.0 起运行在独立进程 `:keepalive`，划掉最近任务不再影响常驻通知**）、后台白名单（实时查，没加入时一键弹「忽略电池优化」系统确认框；加入后 Android 12+ 允许后台重新拉起常驻服务）、自启动 / 关联启动（Android 没有查询接口，按厂商拉起安全中心 / 手机管家对应页面，跳转失败回退应用详情，返回后点「我已开启」记录确认）。顶部显示「消息保障 x/5」进度，进页面 / 从系统设置返回自动刷新；通知监听断开时，**进 App、进本页、App 运行期间、以及常驻服务的心跳巡检**都会自动请求系统重连（2.7.0 起运行期每 15s 巡检；2.13.0 增加常驻服务 + 15 分钟定时巡检；2.14.0 增加独立进程心跳巡检，主进程被杀后 1 分钟内自动恢复）。全部开启后划掉后台、重启手机也不容易漏通知。vivo / iQOO 额外提示「设置 → 电池 → 后台耗电管理 → 允许后台高耗电」。
 - **首页通知状态条**：日程主页标题下方常驻一个小条，实时显示通知服务状态——「通知使用权未开启」（红）/「通知监听未连接」（黄：权限开着但系统没把监听服务绑上）/「通知监听已连接」（绿）。**点按小条即刷新**：重新查询系统状态；已授权但未连接时还会自动请求系统重绑，等待约 1.2s 后再查一次，连上变绿、失败保留「未连接」可再点重试。刷新中显示「正在刷新通知状态…」、刷新图标持续旋转并防连点；从系统设置返回（App 恢复前台）也会自动重查。首帧还没拿到系统状态时显示「正在检查通知状态…」，不会先闪一下「未授权」。
 - **最近置顶**：「最近」只从**未完成**的日程里选距今天最近的一条（同距离未来优先于过去；仍相同则按**接收到消息的时间先后**，先收到的优先）。把置顶那条标记完成后自动顺延给下一条最近的，取消完成又会回到置顶；完成 / 取消完成即时生效。
 - **置顶切换动画**：置顶换人时新旧卡片交叉过渡——新卡片从上方轻落 + 淡入放大，旧卡片淡出收缩（`AnimatedSwitcher` 360ms）；卡片高度不同用 `AnimatedSize` 平滑过渡；「最近」图标做一次放大脉冲、文字闪一下蓝色微光，提醒「置顶换人了」。动画只在置顶真的变化时触发（标记非置顶日程不会触发），封装在 `home/widgets/pinned_section.dart`，新增 `pinned_animation_test.dart` 回归测试。
@@ -251,12 +252,13 @@ flutter pub get
 - `android/app/src/main/kotlin/com/example/tasks_flutter/ScheduleNotificationListener.kt`
 - `android/app/src/main/kotlin/com/example/tasks_flutter/ScheduleActionReceiver.kt`（通知按钮：改优先级 / 删除）
 - `android/app/src/main/kotlin/com/example/tasks_flutter/PendingScheduleActionStore.kt`（通知按钮动作队列）
-- `android/app/src/main/kotlin/com/example/tasks_flutter/KeepAlive.kt`（保活总控：常驻开关 / 断开重试 / 定时闹钟）
-- `android/app/src/main/kotlin/com/example/tasks_flutter/KeepAliveService.kt`（后台常驻前台服务）
-- `android/app/src/main/kotlin/com/example/tasks_flutter/KeepAliveAlarmReceiver.kt`（15 分钟巡检）
-- `android/app/src/main/kotlin/com/example/tasks_flutter/BootReceiver.kt`（开机恢复巡检）
+- `android/app/src/main/kotlin/com/example/tasks_flutter/KeepAlive.kt`（保活总控：跨进程开关/心跳文件 / 快速复活 / 15 分钟闹钟 / JobScheduler）
+- `android/app/src/main/kotlin/com/example/tasks_flutter/KeepAliveService.kt`（后台常驻前台服务，独立进程 `:keepalive`，含心跳巡检）
+- `android/app/src/main/kotlin/com/example/tasks_flutter/KeepAliveJobService.kt`（JobScheduler 保活周期任务，persisted）
+- `android/app/src/main/kotlin/com/example/tasks_flutter/KeepAliveAlarmReceiver.kt`（15 分钟巡检 / 15 秒快速复活）
+- `android/app/src/main/kotlin/com/example/tasks_flutter/BootReceiver.kt`（开机拉起常驻服务 + 恢复巡检）
 - `android/app/src/main/kotlin/com/example/tasks_flutter/ApkInstaller.kt`（自动更新：安装权限查询 / 去授权 / APK 签名校验 / 拉起系统安装器）
-- `android/app/src/main/AndroidManifest.xml`（合并 `<service ...NotificationListenerService>`、`<service ...KeepAliveService>`、`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `RECEIVE_BOOT_COMPLETED` / `REQUEST_INSTALL_PACKAGES` 权限、`MY_PACKAGE_REPLACED` / `BOOT_COMPLETED` receiver、保活巡检 alarm receiver 与 FileProvider 声明）
+- `android/app/src/main/AndroidManifest.xml`（合并 `<service ...NotificationListenerService>`、`<service ...KeepAliveService android:process=":keepalive">`、`<service ...KeepAliveJobService>`、`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `RECEIVE_BOOT_COMPLETED` / `REQUEST_INSTALL_PACKAGES` 权限、`MY_PACKAGE_REPLACED` / `BOOT_COMPLETED` receiver、保活巡检 alarm receiver（`:keepalive` 进程）与 FileProvider 声明）
 - `android/app/src/main/res/drawable/ic_action_delete.xml`（通知「删除」按钮图标）
 - `android/app/src/main/res/xml/file_paths.xml`（FileProvider 路径：`cache-path update/`，系统安装器据此读取缓存里的 APK）
 - `android/app/src/main/res/`：`mipmap-*` 各密度图标、`mipmap-anydpi-v26/ic_launcher.xml`（自适应图标）、
@@ -292,7 +294,7 @@ python tools/verify_onnx.py        # 独立验证
 
 ```bash
 flutter analyze          # 要求 error 数为 0（info/warning 不阻塞）
-flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 (含删除) / 消息保障 (含后台常驻) / 通知状态条 / 自动更新 / 提取失败原因 / 更新弹窗 / 弹窗动画 / 主题过渡 / 大模型状态条 / 回收站 / 关于页链接行 / 按压回弹 / 长按清空 / 首次使用指引 共 118 例
+flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 (含删除) / 消息保障 (含后台常驻独立进程) / 通知状态条 / 自动更新 / 提取失败原因 / 更新弹窗 / 弹窗动画 / 主题过渡 / 大模型状态条 / 回收站 / 关于页链接行 / 按压回弹 / 长按清空 / 首次使用指引 共 118 例
 ```
 
 > Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
@@ -371,11 +373,22 @@ git push github master:main
 - [x] 卡片式 UI（GlassCard）替代液态玻璃：移除 `BackdropFilter`、离屏折射采样与 FragmentProgram 着色器，渲染更轻。
 - [ ] Dart BERT 分词器覆盖常用中英文与标点；如需 100% 覆盖罕见 Unicode，可对照 `test/fixtures` 扩展用例。
 - [ ] 可增加：日程提醒通知、周视图、按 App 配置监听开关。
+- [ ] 国产 ROM 的「强行停止」/ 自启动策略无法在 App 内绕过：被强行停止后要等用户打开 App；「开机自启」依赖系统把 `BOOT_COMPLETED` 送进来（需在厂商设置里允许「自启动」）；Android 12+ 后台启动前台服务受限，打开「后台白名单」后后台复活成功率最高。
 - [ ] iOS 端需替换通知监听实现（Notification Service Extension / 通知中心不可通用）。
 
 ---
 
 ## 8.5 更新日志（近期 git 变更）
+
+- **独立进程保活：划掉后台不再断通知 + 开机自启（2.14.0）**：
+  - **根因**：2.13.0 的 `KeepAliveService` 与主界面同进程，用户从最近任务「划掉时笺」时整个任务被移除，常驻服务被连坐——常驻通知跟着消失、通知监听也断掉；进程被杀后的自愈入口只有 15 分钟闹钟，最长 15 分钟才恢复。
+  - **独立进程**：`KeepAliveService` / `KeepAliveAlarmReceiver` / 新增 `KeepAliveJobService` 全部声明 `android:process=":keepalive"`，`stopWithTask=false` + `START_STICKY`；划掉最近任务只杀主界面进程，常驻静音通知与巡检继续运行。
+  - **跨进程心跳**：`KeepAlive` 改用 `filesDir` 小文件做跨进程状态（`keepalive_enabled` / `keepalive_service.hb` / `keepalive_listener.hb`）——SharedPreferences 有进程内缓存、不可靠；`ScheduleNotificationListener` 连上后每 15s 写监听心跳，常驻服务每 20s 写服务心跳并检查监听心跳，超过 60s 未更新（主进程被杀 / 监听断了）就 `requestRebind`，系统会重新拉起主进程绑定监听，恢复时间从 15 分钟压到 1 分钟内。
+  - **复活链**：服务 `onDestroy` / `onTaskRemoved` 排 `setAndAllowWhileIdle` 15 秒快速复活；15 分钟 `InexactRepeating` 巡检（改用 `ELAPSED_REALTIME_WAKEUP`，CPU 休眠也能送达）；新增 `JobScheduler` periodic + `setPersisted(true)` 任务（重启后系统自动恢复，不依赖开机广播是否被 ROM 拦截）。
+  - **开机 / 更新自愈**：`BootReceiver` / `PackageReplacedReceiver` 直接拉起常驻服务（`ACTION_BOOT_COMPLETED` / `ACTION_MY_PACKAGE_REPLACED` 是 Android 12+ 官方文档列出的「允许后台启动前台服务」豁免场景），并补排闹钟 + JobScheduler。
+  - **UI**：消息保障页「后台常驻」文案改为「独立进程 / 划掉后台不断」，提示卡新增「划掉后台」说明、后台白名单补「允许后台拉起前台服务」；使用指引第 3 页同步；打开后台常驻后等 350ms 再刷新状态，避免刚开就显示「未运行」。
+  - 测试：Dart 侧只有文案 / 延时调整，无新增用例，仍为 **118 例**；原生行为需真机验证——安装后从最近任务划掉时笺，常驻通知应仍在，主进程被杀后 1 分钟内监听自动恢复。
+  - 升级：2.13.0 → 2.14.0 同签名可覆盖安装。
 
 - **首次使用指引 + 通知监听保活 + 通知「删除」按钮（2.13.0）**：
   - **首次使用指引**：新增 `lib/features/onboarding/guide_page.dart`，第一次打开 App 进入 4 页引导（通知变日程 / 打开通知使用权 / 后台保活 / 日常手势），底部圆点 + 「下一步」，最后一页「开始使用」；右上角「跳过」。看完 / 跳过写入 SQLite（`onboarding_done`，`AppSettings.onboardingDone`），之后启动直接进主页；`app.dart` 用 `_RootGate` 按该标记在引导与主页间切换（360ms 淡入淡出）。设置 → 关于新增「使用指引」入口可随时重看（从设置打开时按钮为「关闭 / 完成」，看完 `Navigator.pop`）。
