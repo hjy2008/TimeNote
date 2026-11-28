@@ -2,14 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/app_settings.dart';
+import '../../../core/tags/app_tag.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/glass_menu.dart';
 import '../../../core/theme/liquid_glass.dart';
-import '../../../core/theme/priority_style.dart';
+import '../../../core/theme/tag_icon.dart';
 import '../../../data/models/schedule_item.dart';
-import '../../../core/theme/app_theme.dart';
 import 'swipe_actions.dart';
 
-/// 单条日程的卡片（右滑完成 / 左滑删除，完成时弹簧回弹）
+/// 单条日程的卡片（右滑完成 / 左滑删除，完成时弹簧回弹；长按改标签）
 class ScheduleCard extends StatefulWidget {
   final ScheduleItem item;
   final VoidCallback? onTap;
@@ -19,8 +20,8 @@ class ScheduleCard extends StatefulWidget {
   /// 右滑切换完成状态
   final VoidCallback? onToggleDone;
 
-  /// 长按菜单里快速调整优先级
-  final ValueChanged<SchedulePriority>? onSetPriority;
+  /// 长按菜单里快速切换标签（传标签 id）
+  final ValueChanged<String>? onSetTag;
 
   ScheduleCard({
     super.key,
@@ -29,7 +30,7 @@ class ScheduleCard extends StatefulWidget {
     this.onCopy,
     this.onDelete,
     this.onToggleDone,
-    this.onSetPriority,
+    this.onSetTag,
   });
 
   @override
@@ -71,8 +72,18 @@ class _ScheduleCardState extends State<ScheduleCard>
     super.dispose();
   }
 
-  /// 左侧图标颜色 = 优先级（紧急红 / 中等黄 / 一般蓝）
-  Color get _accent => PriorityStyle.colorOf(item.priority);
+  /// 标签：被删除的标签兜底到默认标签，卡片不会出现空图标
+  AppTag get _tag => AppSettings.instance.tagFor(item.tagId);
+
+  /// 左侧图标颜色 = 标签颜色
+  Color get _accent => Color(_tag.color);
+
+  /// 长按菜单里标签名太长时截断，避免撑破菜单宽度
+  static String _menuLabel(String name) {
+    final runes = name.runes.toList();
+    if (runes.length <= 7) return name;
+    return '${String.fromCharCodes(runes.take(7))}…';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -85,18 +96,6 @@ class _ScheduleCardState extends State<ScheduleCard>
         icon: Icons.open_in_new_rounded,
         label: '查看详情',
         onTap: () => widget.onTap?.call());
-    final urgentItem = GlassMenuItem(
-        icon: Icons.priority_high_rounded,
-        label: '设为紧急',
-        onTap: () => widget.onSetPriority?.call(SchedulePriority.high));
-    final mediumItem = GlassMenuItem(
-        icon: Icons.remove_rounded,
-        label: '设为中等',
-        onTap: () => widget.onSetPriority?.call(SchedulePriority.medium));
-    final normalItem = GlassMenuItem(
-        icon: Icons.low_priority_rounded,
-        label: '设为一般',
-        onTap: () => widget.onSetPriority?.call(SchedulePriority.low));
     final copyItem = GlassMenuItem(
         icon: Icons.copy_all_rounded,
         label: '复制原文',
@@ -106,6 +105,26 @@ class _ScheduleCardState extends State<ScheduleCard>
         label: '删除',
         destructive: true,
         onTap: () => widget.onDelete?.call());
+
+    // 标签快捷项：最多内联 5 个，更多时走「更多标签…」面板
+    final tags = AppSettings.instance.tags;
+    final inlineTags = tags.take(5).toList();
+    final tagItems = <GlassMenuItem>[];
+    for (final tag in inlineTags) {
+      tagItems.add(GlassMenuItem(
+        icon: TagIcons.dataOf(tag.icon),
+        iconWidget: tag.hasImage ? TagIcon(tag: tag, size: 17) : null,
+        label: '设为「${_menuLabel(tag.name)}」',
+        onTap: () => widget.onSetTag?.call(tag.id),
+      ));
+    }
+    final moreItem = tags.length > inlineTags.length
+        ? GlassMenuItem(
+            icon: Icons.more_horiz_rounded,
+            label: '更多标签…',
+            onTap: _openTagPicker,
+          )
+        : null;
 
     // RepaintBoundary：列表滚动时平移已光栅化的卡片，不再整卡重绘
     return RepaintBoundary(
@@ -130,10 +149,9 @@ class _ScheduleCardState extends State<ScheduleCard>
                 anchor: rect,
                 items: [
                   openItem,
-                  if (widget.onSetPriority != null) ...[
-                    urgentItem,
-                    mediumItem,
-                    normalItem,
+                  if (widget.onSetTag != null) ...[
+                    ...tagItems,
+                    if (moreItem != null) moreItem,
                   ],
                   if (widget.onCopy != null) copyItem,
                   if (widget.onDelete != null) deleteItem,
@@ -143,23 +161,23 @@ class _ScheduleCardState extends State<ScheduleCard>
               onLongPressEnd: (pos) {
                 final picked = GlassMenu.finish(pos);
                 if (picked == null) return;
-                if (picked == openItem) widget.onTap?.call();
-                if (picked == urgentItem) {
-                  widget.onSetPriority?.call(SchedulePriority.high);
+                if (picked == openItem) {
+                  widget.onTap?.call();
+                } else if (picked == copyItem) {
+                  widget.onCopy?.call();
+                } else if (picked == deleteItem) {
+                  widget.onDelete?.call();
+                } else if (picked == moreItem) {
+                  _openTagPicker();
+                } else {
+                  // 标签项：松手结算模式（菜单不保留）下也走这里触发
+                  picked.onTap?.call();
                 }
-                if (picked == mediumItem) {
-                  widget.onSetPriority?.call(SchedulePriority.medium);
-                }
-                if (picked == normalItem) {
-                  widget.onSetPriority?.call(SchedulePriority.low);
-                }
-                if (picked == copyItem) widget.onCopy?.call();
-                if (picked == deleteItem) widget.onDelete?.call();
               },
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // 左侧色条 + 图标（已完成变灰勾）
+                  // 左侧色条 + 标签图标（已完成变灰勾）
                   Container(
                     width: 44,
                     height: 44,
@@ -173,12 +191,12 @@ class _ScheduleCardState extends State<ScheduleCard>
                               ? context.fg(0.20)
                               : _accent.withOpacity(0.5)),
                     ),
-                    child: Icon(
-                        item.completed
-                            ? Icons.check_rounded
-                            : Icons.event_available_rounded,
-                        color: item.completed ? context.fg(0.55) : _accent,
-                        size: 22),
+                    child: Center(
+                      child: item.completed
+                          ? Icon(Icons.check_rounded,
+                              color: context.fg(0.55), size: 22)
+                          : TagIcon(tag: _tag, size: 22),
+                    ),
                   ),
                   SizedBox(width: 14),
                   Expanded(
@@ -253,9 +271,72 @@ class _ScheduleCardState extends State<ScheduleCard>
                 ],
               ),
             ),
+            ),
           ),
+        ),
+    );
+  }
+
+  /// 标签多于 5 个时：底部面板列出全部标签给用户挑
+  Future<void> _openTagPicker() async {
+    final tags = AppSettings.instance.tags;
+    final palette = context.palette;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: BoxDecoration(
+          color: palette.panelFill,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: EdgeInsets.fromLTRB(
+            20, 18, 20, 20 + MediaQuery.of(ctx).padding.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('选择标签',
+                style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: ctx.fg(1))),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final tag in tags)
+                  GestureDetector(
+                    onTap: () => Navigator.of(ctx).pop(tag.id),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Color(tag.color).withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: Color(tag.color).withOpacity(0.5)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TagIcon(tag: tag, size: 15),
+                          const SizedBox(width: 6),
+                          Text(tag.name,
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  color: ctx.fg(1),
+                                  fontWeight: FontWeight.w500)),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     );
+    if (picked != null && mounted) widget.onSetTag?.call(picked);
   }
 }

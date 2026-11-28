@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tasks_flutter/core/tags/app_tag.dart';
 import 'package:tasks_flutter/data/models/schedule_item.dart';
 import 'package:tasks_flutter/features/home/schedule_order.dart';
 
@@ -11,7 +12,7 @@ ScheduleItem makeItem(
   DateTime? start,
   DateTime? created,
   bool completed = false,
-  SchedulePriority priority = SchedulePriority.low,
+  String tagId = TagCatalog.normalId,
 }) {
   final createdAt = created ?? DateTime(2026, 11, 1, 9);
   return ScheduleItem(
@@ -23,7 +24,7 @@ ScheduleItem makeItem(
     confidence: 1,
     createdAt: createdAt,
     completed: completed,
-    priority: priority,
+    tagId: tagId,
   );
 }
 
@@ -162,12 +163,12 @@ void main() {
 
   group('filterSchedules', () {
     final items = [
-      makeItem('u-high', start: day(0), priority: SchedulePriority.high),
-      makeItem('u-low', start: day(1)),
+      makeItem('u-urgent', start: day(0), tagId: TagCatalog.urgentId),
+      makeItem('u-normal', start: day(1)),
       makeItem('d-medium',
           start: day(2),
           completed: true,
-          priority: SchedulePriority.medium),
+          tagId: TagCatalog.mediumId),
     ];
 
     test('两个维度都可为 null（全部）', () {
@@ -176,26 +177,27 @@ void main() {
 
     test('按完成状态过滤', () {
       expect(filterSchedules(items, completed: false).map((e) => e.id),
-          ['u-high', 'u-low']);
+          ['u-urgent', 'u-normal']);
       expect(filterSchedules(items, completed: true).map((e) => e.id),
           ['d-medium']);
     });
 
-    test('按优先级过滤', () {
-      expect(filterSchedules(items, priority: SchedulePriority.high).length, 1);
-      expect(filterSchedules(items, priority: SchedulePriority.low).length, 1);
-      expect(filterSchedules(items, priority: SchedulePriority.medium).length, 1);
+    test('按标签过滤', () {
+      expect(filterSchedules(items, tagId: TagCatalog.urgentId).length, 1);
+      expect(filterSchedules(items, tagId: TagCatalog.normalId).length, 1);
+      expect(filterSchedules(items, tagId: TagCatalog.mediumId).length, 1);
+      expect(filterSchedules(items, tagId: 'deleted-tag').length, 0);
     });
 
-    test('完成状态 + 优先级组合过滤', () {
+    test('完成状态 + 标签组合过滤', () {
       expect(
           filterSchedules(items,
-                  completed: true, priority: SchedulePriority.medium)
+                  completed: true, tagId: TagCatalog.mediumId)
               .map((e) => e.id),
           ['d-medium']);
       expect(
           filterSchedules(items,
-                  completed: false, priority: SchedulePriority.medium)
+                  completed: false, tagId: TagCatalog.mediumId)
               .length,
           0);
     });

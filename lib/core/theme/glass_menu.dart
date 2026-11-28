@@ -12,6 +12,9 @@ class GlassMenuItem {
   final String label;
   final bool destructive;
 
+  /// 自定义图标（如标签的自定义图片）；非空时优先于 [icon] 显示
+  final Widget? iconWidget;
+
   /// 「松手后保留」模式下点击菜单项时触发
   final VoidCallback? onTap;
 
@@ -19,6 +22,7 @@ class GlassMenuItem {
     required this.icon,
     required this.label,
     this.destructive = false,
+    this.iconWidget,
     this.onTap,
   });
 }
@@ -294,7 +298,12 @@ class _GlassMenuState extends State<_GlassMenu>
           child: Row(
             children: [
               SizedBox(width: 12),
-              Icon(item.icon, size: 17, color: color),
+              SizedBox(
+                width: 17,
+                height: 17,
+                child: item.iconWidget ??
+                    Icon(item.icon, size: 17, color: color),
+              ),
               SizedBox(width: 12),
               Text(
                 item.label,

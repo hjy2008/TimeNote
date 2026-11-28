@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../data/local/app_database.dart';
+import 'tags/app_tag.dart';
 
 /// 应用设置（SQLite 持久化）
 class AppSettings extends ChangeNotifier {
@@ -28,6 +29,12 @@ class AppSettings extends ChangeNotifier {
   /// 可随时在 设置 → 关于 → 使用指引 里重看）
   bool onboardingDone = false;
 
+  /// 日程标签（默认：紧急 / 中等 / 一般），设置 →「标签」可增删改
+  List<AppTag> tags = TagCatalog.defaults;
+
+  /// 默认标签 id：新识别的日程、标签被删除后的日程都用它
+  String defaultTagId = TagCatalog.defaultTagId;
+
   Future<void> load() async {
     final v = await AppDatabase.instance.getSetting('long_press_menu_persist');
     longPressMenuPersist = v != '0';
@@ -42,7 +49,78 @@ class AppSettings extends ChangeNotifier {
     final onboarded =
         await AppDatabase.instance.getSetting('onboarding_done');
     onboardingDone = onboarded == '1';
+    // 标签：解析失败 / 首次启动都用默认三档；默认标签被删时回落到第一个
+    final rawTags = await AppDatabase.instance.getSetting('tags_json');
+    tags = TagCatalog.parse(rawTags);
+    final defTag = await AppDatabase.instance.getSetting('default_tag_id');
+    defaultTagId = TagCatalog.sanitizeDefaultId(tags, defTag);
     notifyListeners();
+  }
+
+  /// 按 id 找标签；找不到（被删除 / 数据损坏）返回 null
+  AppTag? tagById(String id) {
+    for (final t in tags) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  /// 兜底标签：默认标签 → 第一个标签
+  AppTag get fallbackTag =>
+      tagById(defaultTagId) ??
+      (tags.isNotEmpty ? tags.first : TagCatalog.defaults.last);
+
+  /// 渲染用：未知 / 已删除标签回落到兜底标签，界面不会出现空图标
+  AppTag tagFor(String id) => tagById(id) ?? fallbackTag;
+
+  AppTag? get defaultTag => tagById(defaultTagId);
+
+  Future<void> addTag(AppTag tag) async {
+    if (tags.length >= TagCatalog.maxTags) return;
+    if (tags.any((t) => t.id == tag.id)) return;
+    tags = [...tags, tag];
+    notifyListeners();
+    await _save('tags_json', TagCatalog.encode(tags));
+  }
+
+  Future<void> updateTag(AppTag tag) async {
+    final i = tags.indexWhere((t) => t.id == tag.id);
+    if (i < 0) return;
+    final list = [...tags];
+    list[i] = tag;
+    tags = list;
+    notifyListeners();
+    await _save('tags_json', TagCatalog.encode(tags));
+  }
+
+  Future<void> setDefaultTag(String id) async {
+    if (tagById(id) == null || defaultTagId == id) return;
+    defaultTagId = id;
+    notifyListeners();
+    await _save('default_tag_id', id);
+  }
+
+  /// 删除标签（至少保留一个）。返回被删的标签：调用方可据此清理图片文件、
+  /// 把该标签下的日程改到默认标签。
+  Future<AppTag?> removeTag(String id) async {
+    if (tags.length <= 1) return null;
+    final removed = tagById(id);
+    if (removed == null) return null;
+    tags = tags.where((t) => t.id != id).toList();
+    if (defaultTagId == id) defaultTagId = tags.first.id;
+    notifyListeners();
+    await _save('tags_json', TagCatalog.encode(tags));
+    await _save('default_tag_id', defaultTagId);
+    return removed;
+  }
+
+  /// 设置持久化：测试环境没有 sqflite，失败只影响持久化，不让设置页崩掉
+  Future<void> _save(String key, String value) async {
+    try {
+      await AppDatabase.instance.setSetting(key, value);
+    } catch (_) {
+      // 忽略：内存状态已更新，真机上正常写库
+    }
   }
 
   Future<void> setSkippedUpdateVersion(String? version) async {
@@ -82,5 +160,18 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
     await AppDatabase.instance.setSetting(
         'long_press_menu_persist', value ? '1' : '0');
+  }
+
+  /// 测试用：恢复默认值（全局单例状态不跨用例泄漏）
+  @visibleForTesting
+  void resetForTest() {
+    longPressMenuPersist = true;
+    themeMode = 'system';
+    swipeSwap = false;
+    skippedUpdateVersion = null;
+    onboardingDone = false;
+    tags = TagCatalog.defaults;
+    defaultTagId = TagCatalog.defaultTagId;
+    notifyListeners();
   }
 }

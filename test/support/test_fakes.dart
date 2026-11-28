@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tasks_flutter/features/home/home_page.dart';
 import 'package:tasks_flutter/features/home/widgets/schedule_card.dart';
+import 'package:tasks_flutter/core/tags/app_tag.dart';
 import 'package:tasks_flutter/data/repositories/channel_repository.dart';
 import 'package:tasks_flutter/data/repositories/schedule_repository.dart';
 import 'package:tasks_flutter/data/models/schedule_item.dart';
@@ -72,9 +73,17 @@ class FakeScheduleRepository extends ScheduleRepository {
   }
 
   @override
-  Future<void> setPriority(String id, SchedulePriority priority) async {
+  Future<void> setTag(String id, String tagId) async {
     _list = _list
-        .map((e) => e.id == id ? e.copyWith(priority: priority) : e)
+        .map((e) => e.id == id ? e.copyWith(tagId: tagId) : e)
+        .toList();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> reassignTag(String fromTagId, String toTagId) async {
+    _list = _list
+        .map((e) => e.tagId == fromTagId ? e.copyWith(tagId: toTagId) : e)
         .toList();
     notifyListeners();
   }
@@ -85,7 +94,7 @@ ScheduleItem makeItem(
   DateTime? start,
   DateTime? created,
   bool completed = false,
-  SchedulePriority priority = SchedulePriority.low,
+  String tagId = TagCatalog.normalId,
 }) {
   return ScheduleItem(
     id: id,
@@ -96,7 +105,7 @@ ScheduleItem makeItem(
     confidence: 1,
     createdAt: created ?? DateTime.now(),
     completed: completed,
-    priority: priority,
+    tagId: tagId,
   );
 }
 

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:intl/intl.dart';
 
+import '../../core/app_settings.dart';
+import '../../core/tags/app_tag.dart';
 import '../../data/models/raw_notification.dart';
 import '../../data/models/schedule_item.dart';
 import 'llm_client.dart';
@@ -33,7 +35,7 @@ class ScheduleExtractor {
   "description": "关键补充信息或 null"
 }
 规则：相对时间（如“周五”“本周日”“明天”）基于当前时间换算为具体日期；时间缺失则 start_time 置 null。
-优先级不需要模型判断：识别出的日程一律默认「一般（蓝）」，由用户在 App 内手动调整。''';
+标签不需要模型判断：识别出的日程默认使用用户在 App 里设置的「默认标签」，之后可手动调整。''';
 
   /// 返回 null 表示并非日程或调用失败（原因见 [lastError]）
   Future<ScheduleItem?> extract(RawNotification notif) async {
@@ -53,12 +55,17 @@ class ScheduleExtractor {
         lastError = '大模型判断这条不是日程';
         return null;
       }
+      final settings = AppSettings.instance;
+      final tagId = settings.tagById(settings.defaultTagId) != null
+          ? settings.defaultTagId
+          : TagCatalog.defaultTagId;
       return ScheduleItem.fromLlmJson(
         j,
         id: notif.id,
         sourceApp: notif.appName,
         rawText: notif.fullText,
         confidence: notif.score ?? 0,
+        tagId: tagId,
       );
     } catch (e) {
       final text = e.toString();

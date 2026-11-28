@@ -18,7 +18,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'tasks_flutter.db');
     _db = await openDatabase(
       path,
-      version: 5,
+      version: 6,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE schedules (
@@ -32,6 +32,7 @@ class AppDatabase {
             raw_text TEXT,
             confidence REAL,
             priority INTEGER NOT NULL DEFAULT 0,
+            tag_id TEXT NOT NULL DEFAULT 'normal',
             completed INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER,
             deleted_at INTEGER
@@ -83,6 +84,19 @@ class AppDatabase {
             await db.execute(
                 'ALTER TABLE schedules ADD COLUMN deleted_at INTEGER');
           }
+        }
+        if (oldV < 6) {
+          // 2.15.0：优先级（priority 0/1/2）改成可自定义的标签（tag_id）。
+          // 旧数据按 一般→normal / 中等→medium / 紧急→urgent 迁移，
+          // priority 列保留不删（老版本回退时不至于读不了库）。
+          final cols = await db.rawQuery('PRAGMA table_info(schedules)');
+          if (!cols.any((c) => c['name'] == 'tag_id')) {
+            await db.execute(
+                "ALTER TABLE schedules ADD COLUMN tag_id TEXT NOT NULL DEFAULT 'normal'");
+          }
+          await db.execute(
+              "UPDATE schedules SET tag_id = CASE priority "
+              "WHEN 2 THEN 'urgent' WHEN 1 THEN 'medium' ELSE 'normal' END");
         }
       },
     );
@@ -148,13 +162,25 @@ class AppDatabase {
     await d.delete('schedules', where: 'deleted_at IS NOT NULL');
   }
 
-  Future<void> updateSchedulePriority(SchedulePriority priority, String id) async {
+  /// 改一条日程的标签
+  Future<void> updateScheduleTag(String tagId, String id) async {
     final d = await db;
     await d.update(
       'schedules',
-      {'priority': priority.index},
+      {'tag_id': tagId},
       where: 'id = ?',
       whereArgs: [id],
+    );
+  }
+
+  /// 标签被删除：把该标签下的日程统一改为另一个标签
+  Future<void> reassignScheduleTag(String fromTagId, String toTagId) async {
+    final d = await db;
+    await d.update(
+      'schedules',
+      {'tag_id': toTagId},
+      where: 'tag_id = ?',
+      whereArgs: [fromTagId],
     );
   }
 

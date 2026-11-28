@@ -12,9 +12,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -22,6 +24,8 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
 
@@ -32,6 +36,11 @@ class MainActivity : FlutterActivity() {
 
     private val eventChannelName = "tasks_flutter/notifications"
     private val methodChannelName = "tasks_flutter/notification_methods"
+
+    /// 标签自定义图标：从系统相册选一张图，缩到 256px 以内存进 App 私有目录
+    private val tagIconChannelName = "tasks_flutter/tag_icon_methods"
+    private val requestPickTagIcon = 2101
+    private var pendingTagIconResult: MethodChannel.Result? = null
 
     private val addedChannelId = "schedule_added_v2"
     private val extractFailedChannelId = "schedule_extract_failed_v2"
@@ -118,7 +127,7 @@ class MainActivity : FlutterActivity() {
             registerReceiver(receiver, filter)
         }
 
-        // 方法通道：通知权限、添加日程通知、优先级按钮回调、授权页跳转
+        // 方法通道：通知权限、添加日程通知、标签按钮回调、授权页跳转
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "openNotificationAccessSettings" -> {
@@ -170,6 +179,17 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // 标签图标：设置页从相册选图 → 拷贝到 App 私有目录后返回路径给 Dart
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            tagIconChannelName
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "pickTagIcon" -> pickTagIcon(result)
+                else -> result.notImplemented()
+            }
+        }
+
         // 消息保障：自启动 / 关联启动 / 后台白名单（独立 MethodChannel）
         MessageGuard.register(this, flutterEngine.dartExecutor.binaryMessenger)
 
@@ -195,6 +215,75 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // ── 标签自定义图标 ──
+
+    /** 打开系统相册选图；结果在 onActivityResult 里回给 Dart（路径 / null） */
+    private fun pickTagIcon(result: MethodChannel.Result) {
+        if (pendingTagIconResult != null) {
+            result.success(null) // 已有一个选择框在等用户操作
+            return
+        }
+        pendingTagIconResult = result
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        try {
+            startActivityForResult(
+                Intent.createChooser(intent, "选择标签图标"), requestPickTagIcon
+            )
+        } catch (_: Exception) {
+            pendingTagIconResult = null
+            result.success(null)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != requestPickTagIcon) return
+        val result = pendingTagIconResult
+        pendingTagIconResult = null
+        if (result == null) return
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        result.success(
+            try {
+                saveTagIcon(uri)
+            } catch (_: Exception) {
+                null
+            }
+        )
+    }
+
+    /**
+     * 把选中的图片缩到 256px 以内、转成 PNG 存进 files/tag_icons/，
+     * 返回绝对路径给 Dart（Dart 侧用 Image.file 显示）。
+     */
+    private fun saveTagIcon(uri: Uri): String? {
+        val dir = File(filesDir, "tag_icons").apply { mkdirs() }
+        // 先只读尺寸，算采样率，避免把相册原图（几 MB）整张塞进 App 数据目录
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        }
+        var sample = 1
+        var maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxSide / sample > 256) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bitmap = contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        } ?: return null
+        val file = File(dir, "tag_${System.currentTimeMillis()}.png")
+        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        // 最多留 60 张，避免反复换图把 App 数据目录撑大
+        dir.listFiles()?.sortedBy { it.lastModified() }?.dropLast(60)?.forEach { it.delete() }
+        return file.absolutePath
+    }
+
     override fun onDestroy() {
         val receiver = appliedReceiver
         appliedReceiver = null
@@ -207,6 +296,7 @@ class MainActivity : FlutterActivity() {
         }
         methodChannel = null
         pendingPermissionResult = null
+        pendingTagIconResult = null
         super.onDestroy()
     }
 
@@ -235,7 +325,7 @@ class MainActivity : FlutterActivity() {
         }
         createChannel(
             nm, addedChannelId, "日程添加提醒", NotificationManager.IMPORTANCE_HIGH,
-            "成功添加日程后提醒（带提示音与震动），可直接设置优先级"
+            "成功添加日程后提醒（带提示音与震动），可直接设置标签"
         )
         createChannel(
             nm, extractFailedChannelId, "日程提取失败提醒", NotificationManager.IMPORTANCE_DEFAULT,
@@ -270,8 +360,8 @@ class MainActivity : FlutterActivity() {
 
     /**
      * 标题固定为「成功添加日程」，正文列出该日程的标题 / 时间 / 地点，
-     * 并带「紧急 / 中等 / 一般」三个优先级按钮 +「删除」按钮。
-     * 返回是否真的发出（无通知权限时返回 false，Dart 侧会去申请权限）。
+     * 并带三个默认标签的快捷按钮（文案由 Dart 侧按用户改过的标签名传入）
+     * +「删除」按钮。返回是否真的发出（无通知权限时返回 false，Dart 侧会去申请权限）。
      */
     private fun showScheduleAdded(args: Map<*, *>): Boolean {
         if (!hasPostNotificationPermission()) return false
@@ -279,6 +369,12 @@ class MainActivity : FlutterActivity() {
         val title = args["title"] as? String ?: ""
         val time = args["time"] as? String ?: "时间待定"
         val location = args["location"] as? String ?: ""
+        // 三个快捷按钮的文案：Dart 侧按用户改过的默认标签名传入；缺省回落默认名
+        val tagLabels = (args["tagLabels"] as? List<*>)?.mapNotNull { it as? String }
+            .orEmpty()
+        val urgentLabel = tagLabels.getOrNull(0)?.ifBlank { "紧急" } ?: "紧急"
+        val mediumLabel = tagLabels.getOrNull(1)?.ifBlank { "中等" } ?: "中等"
+        val normalLabel = tagLabels.getOrNull(2)?.ifBlank { "一般" } ?: "一般"
 
         val collapsed = buildString {
             append(title)
@@ -318,9 +414,9 @@ class MainActivity : FlutterActivity() {
             .setAutoCancel(true)
             .setShowWhen(true)
             .setCategory(Notification.CATEGORY_STATUS)
-            .addAction(priorityAction(id, notifId, SchedulePriorityIndex.HIGH, "紧急"))
-            .addAction(priorityAction(id, notifId, SchedulePriorityIndex.MEDIUM, "中等"))
-            .addAction(priorityAction(id, notifId, SchedulePriorityIndex.LOW, "一般"))
+            .addAction(priorityAction(id, notifId, SchedulePriorityIndex.HIGH, urgentLabel))
+            .addAction(priorityAction(id, notifId, SchedulePriorityIndex.MEDIUM, mediumLabel))
+            .addAction(priorityAction(id, notifId, SchedulePriorityIndex.LOW, normalLabel))
             // 第四个按钮：识别错了就直接删掉（进回收站，可恢复）
             .addAction(deleteAction(id, notifId))
 

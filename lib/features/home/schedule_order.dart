@@ -81,15 +81,15 @@ bool _receivedEarlier(ScheduleItem a, ScheduleItem b) {
   return a.id.compareTo(b.id) < 0;
 }
 
-/// 完成状态 + 优先级的组合过滤（null 表示该维度不限）
+/// 完成状态 + 标签的组合过滤（null 表示该维度不限）
 List<ScheduleItem> filterSchedules(
   List<ScheduleItem> items, {
   bool? completed,
-  SchedulePriority? priority,
+  String? tagId,
 }) {
   return items.where((e) {
     if (completed != null && e.completed != completed) return false;
-    if (priority != null && e.priority != priority) return false;
+    if (tagId != null && e.tagId != tagId) return false;
     return true;
   }).toList();
 }

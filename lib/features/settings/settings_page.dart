@@ -5,6 +5,7 @@ import '../../core/app_settings.dart';
 import '../../core/constants.dart';
 import '../../core/theme/animations.dart';
 import '../../core/theme/liquid_glass.dart';
+import '../../core/theme/tag_icon.dart';
 import '../../data/repositories/channel_repository.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/models/llm_channel.dart';
@@ -19,6 +20,7 @@ import '../onboarding/guide_page.dart';
 import 'llm_channels_page.dart';
 import 'log_page.dart';
 import 'message_guard_page.dart';
+import 'tag_settings_page.dart';
 import 'update_dialog.dart';
 import 'widgets/about_link_row.dart';
 import '../../core/theme/app_theme.dart';
@@ -110,6 +112,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
             children: [
               FadeSlideIn(child: _topBar()),
               SizedBox(height: 20),
+              FadeSlideIn(delay: Duration(milliseconds: 20), child: _tagSection()),
+              SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 40), child: _thresholdSection()),
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 90), child: _permissionSection()),
@@ -151,6 +155,80 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
           Text('设置',
               style: TextStyle(
                   fontSize: 16, color: context.fg(0.8))),
+        ],
+      );
+
+  /// 标签：默认标签展示 + 「标签设置」入口（自定义名称 / 颜色 / 图标 / 增删）
+  Widget _tagSection() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('标签'),
+          ListenableBuilder(
+            listenable: AppSettings.instance,
+            builder: (context, _) {
+              final settings = AppSettings.instance;
+              final def = settings.tagFor(settings.defaultTagId);
+              return GlassCard(
+                radius: 22,
+                padding: EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.sell_outlined,
+                            size: 18, color: context.fg(0.70)),
+                        SizedBox(width: 8),
+                        Text('日程标签',
+                            style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: context.fg(1))),
+                        Spacer(),
+                        Container(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: context.fg(0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text('${settings.tags.length} 个',
+                              style: TextStyle(
+                                  fontSize: 10.5, color: context.fg(0.70))),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 10),
+                    Row(
+                      children: [
+                        TagIcon(tag: def, size: 16),
+                        SizedBox(width: 6),
+                        Text('默认：${def.name}',
+                            style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Color(def.color))),
+                      ],
+                    ),
+                    SizedBox(height: 8),
+                    Text(
+                      '新识别的日程使用默认标签；可自定义名称、颜色、图标（内置图标或自己的图片）。长按日程卡片可快速切换标签。',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.5,
+                          color: context.fg(0.6)),
+                    ),
+                    SizedBox(height: 14),
+                    _actionButton('标签设置', () async {
+                      await Navigator.of(context).push(GlassPageRoute(
+                        page: TagSettingsPage(repository: widget.repository),
+                      ));
+                    }),
+                  ],
+                ),
+              );
+            },
+          ),
         ],
       );
 

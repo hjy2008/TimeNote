@@ -1,7 +1,6 @@
 import 'package:intl/intl.dart';
 
-/// 日程优先级
-enum SchedulePriority { low, medium, high }
+import '../../core/tags/app_tag.dart';
 
 /// 提取完成的一条日程（由 Tier3 LLM 结构化输出后落地）
 class ScheduleItem {
@@ -16,7 +15,9 @@ class ScheduleItem {
 
   /// Tier2 本地零样本分类得分（0~1）
   final double confidence;
-  final SchedulePriority priority;
+
+  /// 标签 id（2.15.0 起取代原「优先级」；默认 `normal` = 一般）
+  final String tagId;
   final DateTime createdAt;
 
   /// 是否已标记完成（列表页左滑/右滑切换）
@@ -35,7 +36,7 @@ class ScheduleItem {
     required this.sourceApp,
     required this.rawText,
     required this.confidence,
-    this.priority = SchedulePriority.low,
+    this.tagId = TagCatalog.defaultTagId,
     required this.createdAt,
     this.completed = false,
     this.deletedAt,
@@ -68,7 +69,7 @@ class ScheduleItem {
         'source_app': sourceApp,
         'raw_text': rawText,
         'confidence': confidence,
-        'priority': priority.index,
+        'tag_id': tagId,
         'completed': completed ? 1 : 0,
         'created_at': createdAt.millisecondsSinceEpoch,
         'deleted_at': deletedAt?.millisecondsSinceEpoch,
@@ -88,7 +89,7 @@ class ScheduleItem {
         sourceApp: m['source_app'] as String? ?? '未知',
         rawText: m['raw_text'] as String? ?? '',
         confidence: (m['confidence'] as num?)?.toDouble() ?? 0.0,
-        priority: _priorityFromMap(m['priority']),
+        tagId: _tagIdFromMap(m),
         completed: (m['completed'] as int?) == 1,
         deletedAt: m['deleted_at'] == null
             ? null
@@ -99,7 +100,7 @@ class ScheduleItem {
   ScheduleItem copyWith({
     String? id,
     bool? completed,
-    SchedulePriority? priority,
+    String? tagId,
     DateTime? deletedAt,
   }) =>
       ScheduleItem(
@@ -112,28 +113,30 @@ class ScheduleItem {
         sourceApp: sourceApp,
         rawText: rawText,
         confidence: confidence,
-        priority: priority ?? this.priority,
+        tagId: tagId ?? this.tagId,
         completed: completed ?? this.completed,
         deletedAt: deletedAt ?? this.deletedAt,
         createdAt: createdAt,
       );
 
-  /// 旧库/异常数据兜底：非法值回落为「一般（蓝）」
-  static SchedulePriority _priorityFromMap(Object? v) {
-    final i = (v as num?)?.toInt();
-    if (i == null || i < 0 || i >= SchedulePriority.values.length) {
-      return SchedulePriority.low;
-    }
-    return SchedulePriority.values[i];
+  /// 旧库 / 异常数据兜底：没有 tag_id 时按 2.14 及更早的 priority 映射
+  /// （0=一般 / 1=中等 / 2=紧急），再不行回落「一般」。
+  static String _tagIdFromMap(Map<String, dynamic> m) {
+    final raw = m['tag_id'];
+    if (raw is String && raw.isNotEmpty) return raw;
+    return TagCatalog.legacyTagIdForPriority(m['priority']);
   }
 
-  /// 从 LLM 返回的 JSON 构造（时间字符串转 DateTime）
+  /// 从 LLM 返回的 JSON 构造（时间字符串转 DateTime）。
+  ///
+  /// 标签不由模型判断：由调用方传入用户设置的默认标签（[tagId]）。
   factory ScheduleItem.fromLlmJson(
     Map<String, dynamic> j, {
     required String id,
     required String sourceApp,
     required String rawText,
     required double confidence,
+    String tagId = TagCatalog.defaultTagId,
   }) {
     DateTime? parse(Object? v) {
       if (v == null) return null;
@@ -158,9 +161,9 @@ class ScheduleItem {
       sourceApp: sourceApp,
       rawText: rawText,
       confidence: confidence,
-      // 识别出的日程统一默认「一般（蓝）」，用户可在卡片长按菜单 /
-      // 详情页再手动调高优先级。
-      priority: SchedulePriority.low,
+      // 识别出的日程统一使用用户设置的默认标签（默认「一般（蓝）」），
+      // 用户可在卡片长按菜单 / 详情页再手动改。
+      tagId: tagId,
       createdAt: DateTime.now(),
     );
   }

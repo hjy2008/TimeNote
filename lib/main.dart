@@ -19,10 +19,10 @@ Future<void> main() async {
   await channelRepo.load();
   await AppSettings.instance.load();
 
-  // 「成功添加日程」通知：绑定优先级 / 删除按钮回调；
+  // 「成功添加日程」通知：绑定标签 / 删除按钮回调；
   // 补上 App 未运行期间在通知上点选的动作
   ScheduleNotifier.instance.attach(
-    onSetPriority: scheduleRepo.setPriority,
+    onSetTag: scheduleRepo.setTag,
     onDelete: scheduleRepo.remove,
   );
   await ScheduleNotifier.instance.applyPending();

@@ -1,12 +1,14 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tasks_flutter/core/app_settings.dart';
+import 'package:tasks_flutter/core/tags/app_tag.dart';
 import 'package:tasks_flutter/data/models/schedule_item.dart';
 import 'package:tasks_flutter/services/notifications/schedule_notifier.dart';
 
 /// 「成功添加日程」通知的 Dart 侧行为：
 /// - 通知参数包含日程 id / 标题 / 时间 / 地点
 /// - 发不出去（无权限）时自动申请一次通知权限
-/// - 通知按钮写入的优先级 / 删除队列会被 applyPending 应用
+/// - 通知按钮写入的标签 / 删除队列会被 applyPending 应用
 /// - 原生回调（App 运行中点了按钮）会立刻消费队列
 
 const MethodChannel _channel =
@@ -33,6 +35,7 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   setUp(() {
+    AppSettings.instance.resetForTest();
     ScheduleNotifier.instance.debugReset();
     mockHandler = (call) async => null;
     messenger().setMockMethodCallHandler(_channel, (call) => mockHandler(call));
@@ -100,10 +103,10 @@ void main() {
     expect(requestCount, 1);
   });
 
-  test('applyPending 应用通知按钮写入的优先级（并支持多档）', () async {
-    final applied = <String, SchedulePriority>{};
+  test('applyPending 应用通知按钮写入的标签（旧 index 映射到默认标签）', () async {
+    final applied = <String, String>{};
     ScheduleNotifier.instance.attach(
-      onSetPriority: (id, priority) async => applied[id] = priority,
+      onSetTag: (id, tagId) async => applied[id] = tagId,
     );
     mockHandler = (call) async {
       if (call.method == 'consumePendingScheduleActions') {
@@ -119,14 +122,14 @@ void main() {
     await ScheduleNotifier.instance.applyPending();
 
     expect(applied.length, 2, reason: '非法 index 应被丢弃');
-    expect(applied['a'], SchedulePriority.high);
-    expect(applied['b'], SchedulePriority.low);
+    expect(applied['a'], TagCatalog.urgentId);
+    expect(applied['b'], TagCatalog.normalId);
   });
 
-  test('applyPending 应用通知上的「删除」动作（删除优先级高于改优先级）', () async {
+  test('applyPending 应用通知上的「删除」动作（删除优先于改标签）', () async {
     final deleted = <String>[];
     ScheduleNotifier.instance.attach(
-      onSetPriority: (id, priority) async {},
+      onSetTag: (id, tagId) async {},
       onDelete: (id) async => deleted.add(id),
     );
     mockHandler = (call) async {
@@ -134,7 +137,7 @@ void main() {
         return <Map<Object?, Object?>>[
           {'type': 'delete', 'id': 'sched-1'},
           {'type': 'delete', 'id': 'sched-2'},
-          // 2.12 及更早的原生队列没有 type 字段：按改优先级处理，不应误删
+          // 2.12 及更早的原生队列没有 type 字段：按改标签处理，不应误删
           {'id': 'sched-3', 'priority': 1},
         ];
       }
@@ -147,7 +150,7 @@ void main() {
   });
 
   test('通知权限刚授予 → 补发刚才没发出去的那条通知', () async {
-    ScheduleNotifier.instance.attach(onSetPriority: (id, priority) async {});
+    ScheduleNotifier.instance.attach(onSetTag: (id, tagId) async {});
     final posted = <MethodCall>[];
     mockHandler = (call) async {
       if (call.method == 'showScheduleAdded') {
@@ -172,9 +175,9 @@ void main() {
   });
 
   test('App 运行中收到原生回调 → 立刻消费队列', () async {
-    final applied = <String, SchedulePriority>{};
+    final applied = <String, String>{};
     ScheduleNotifier.instance.attach(
-      onSetPriority: (id, priority) async => applied[id] = priority,
+      onSetTag: (id, tagId) async => applied[id] = tagId,
     );
     mockHandler = (call) async {
       if (call.method == 'consumePendingScheduleActions') {
@@ -193,7 +196,7 @@ void main() {
     );
     await pumpEventQueue();
 
-    expect(applied['x'], SchedulePriority.medium);
+    expect(applied['x'], TagCatalog.mediumId);
   });
 
   test('提取失败时发「日程提取失败」通知：带来源 / 标题 / 原因', () async {

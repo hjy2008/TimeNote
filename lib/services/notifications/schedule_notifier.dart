@@ -1,12 +1,15 @@
 import 'package:flutter/services.dart';
 
+import '../../core/app_settings.dart';
+import '../../core/tags/app_tag.dart';
 import '../../data/models/schedule_item.dart';
 
-/// 「成功添加日程」系统通知（含 紧急 / 中等 / 一般 三个优先级按钮 + 删除）。
+/// 「成功添加日程」系统通知（含默认三档标签的快捷按钮 + 删除）。
 ///
 /// 原生侧（MainActivity）负责发通知：标题固定「成功添加日程」，正文列
 /// 标题 / 时间 / 地点；点按钮不会拉起 App，而是把动作写进原生队列
-/// [PendingScheduleActionStore]：改优先级 `{type: priority, id, priority}`、
+/// [PendingScheduleActionStore]：改标签 `{type: priority, id, priority}`（旧字段名
+/// 保留，priority 数值按 0/1/2 映射到默认标签 normal/medium/urgent）、
 /// 删除 `{type: delete, id}`。
 ///
 /// Dart 侧两条路径消费这个队列：
@@ -29,7 +32,7 @@ class ScheduleNotifier {
   /// 原生回调：通知权限刚授予（补发上一条没发出去的通知）
   static const String _onGrantedMethod = 'onNotificationPermissionGranted';
 
-  Future<void> Function(String id, SchedulePriority priority)? _onPriority;
+  Future<void> Function(String id, String tagId)? _onTag;
 
   /// 绑定「删除」动作（通常是 ScheduleRepository.remove，进回收站）
   Future<void> Function(String id)? _onDelete;
@@ -40,13 +43,12 @@ class ScheduleNotifier {
   /// 最近一次添加的日程：权限刚授予时用它补发通知
   ScheduleItem? _lastAdded;
 
-  /// 绑定「应用优先级 / 删除」动作（通常是 ScheduleRepository.setPriority / remove）
+  /// 绑定「应用标签 / 删除」动作（通常是 ScheduleRepository.setTag / remove）
   void attach({
-    required Future<void> Function(String id, SchedulePriority priority)
-        onSetPriority,
+    required Future<void> Function(String id, String tagId) onSetTag,
     Future<void> Function(String id)? onDelete,
   }) {
-    _onPriority = onSetPriority;
+    _onTag = onSetTag;
     _onDelete = onDelete;
     _channel.setMethodCallHandler(_handlePlatformCall);
   }
@@ -120,6 +122,8 @@ class ScheduleNotifier {
       'title': item.title,
       'time': item.timeLabel,
       'location': item.location ?? '',
+      // 通知上三个快捷按钮的文案跟随用户改过的默认标签名（原生侧只负责显示）
+      'tagLabels': _tagButtonLabels(),
     });
   }
 
@@ -135,13 +139,23 @@ class ScheduleNotifier {
     }
   }
 
-  /// 取走原生队列里由通知按钮写入的动作（改优先级 / 删除）并应用，应用后队列清空。
+  /// 通知按钮文案：优先使用用户改过名的默认三档标签
+  static List<String> _tagButtonLabels() {
+    final s = AppSettings.instance;
+    return [
+      s.tagById(TagCatalog.urgentId)?.name ?? '紧急',
+      s.tagById(TagCatalog.mediumId)?.name ?? '中等',
+      s.tagById(TagCatalog.normalId)?.name ?? '一般',
+    ];
+  }
+
+  /// 取走原生队列里由通知按钮写入的动作（改标签 / 删除）并应用，应用后队列清空。
   ///
-  /// 兼容 2.12 及更早的原生队列格式：没有 `type` 字段的按「改优先级」处理。
+  /// 兼容 2.12 及更早的原生队列格式：没有 `type` 字段的按「改标签」处理。
   Future<void> applyPending() async {
-    final onSetPriority = _onPriority;
+    final onSetTag = _onTag;
     final onDelete = _onDelete;
-    if (onSetPriority == null && onDelete == null) return;
+    if (onSetTag == null && onDelete == null) return;
     try {
       final pending = await _channel
           .invokeListMethod<Map<Object?, Object?>>('consumePendingScheduleActions');
@@ -153,9 +167,9 @@ class ScheduleNotifier {
         if (type == 'delete') {
           if (onDelete != null) await onDelete(id);
         } else {
-          final priority = _priorityFromIndex(entry['priority']);
-          if (onSetPriority == null || priority == null) continue;
-          await onSetPriority(id, priority);
+          final tagId = _tagIdForAction(entry['priority']);
+          if (onSetTag == null || tagId == null) continue;
+          await onSetTag(id, tagId);
         }
       }
     } on MissingPluginException {
@@ -165,18 +179,23 @@ class ScheduleNotifier {
     }
   }
 
-  /// 原生 index 与 [SchedulePriority] 的 index 对齐（low=0 / medium=1 / high=2）
-  static SchedulePriority? _priorityFromIndex(Object? value) {
+  /// 原生 index（2.14 及更早的 low=0 / medium=1 / high=2）→ 标签 id。
+  ///
+  /// 标签被用户删掉时改落到默认标签，通知上的旧按钮也不会把日程变成无名标签。
+  static String? _tagIdForAction(Object? value) {
     final i = (value as num?)?.toInt();
-    if (i == null || i < 0 || i >= SchedulePriority.values.length) return null;
-    return SchedulePriority.values[i];
+    if (i == null || i < 0 || i > 2) return null;
+    final mapped = TagCatalog.legacyTagIdForPriority(i);
+    final settings = AppSettings.instance;
+    if (settings.tagById(mapped) != null) return mapped;
+    return settings.defaultTag?.id;
   }
 
   /// 测试用：重置单例状态与平台回调
   void debugReset() {
     _permissionAsked = false;
     _lastAdded = null;
-    _onPriority = null;
+    _onTag = null;
     _onDelete = null;
     _channel.setMethodCallHandler(null);
   }

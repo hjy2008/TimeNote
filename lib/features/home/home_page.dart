@@ -7,7 +7,7 @@ import 'package:intl/intl.dart';
 import '../../core/app_settings.dart';
 import '../../core/theme/animations.dart';
 import '../../core/theme/liquid_glass.dart';
-import '../../core/theme/priority_style.dart';
+import '../../core/theme/tag_icon.dart';
 import '../../data/models/schedule_item.dart';
 import '../../data/repositories/channel_repository.dart';
 import '../../data/repositories/schedule_repository.dart';
@@ -64,8 +64,12 @@ class _HomePageState extends State<HomePage> {
   /// 完成状态过滤：all / undone / done
   String _filter = 'all';
 
-  /// 优先级过滤：null = 全部，否则只看该优先级
-  SchedulePriority? _priorityFilter;
+  /// 标签过滤：null = 全部，否则只看该标签
+  String? _tagFilter;
+
+  /// 当前有效的标签筛选（标签被删掉后自动视为「全部」）
+  String? get _effectiveTagFilter =>
+      AppSettings.instance.tagById(_tagFilter ?? '') != null ? _tagFilter : null;
 
   @override
   void initState() {
@@ -99,7 +103,7 @@ class _HomePageState extends State<HomePage> {
                   'undone' => false,
                   _ => null,
                 },
-                priority: _priorityFilter,
+                tagId: _effectiveTagFilter,
               );
               return CustomScrollView(
                 physics: BouncingScrollPhysics(),
@@ -159,7 +163,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// 过滤条：第一行按完成状态，第二行按优先级
+  /// 过滤条：第一行按完成状态，第二行按标签
   Widget _buildFilterBar(BuildContext context, List<ScheduleItem> all) {
     final done = all.where((e) => e.completed).length;
     final undone = all.length - done;
@@ -169,7 +173,7 @@ class _HomePageState extends State<HomePage> {
       required bool selected,
       required VoidCallback onTap,
       Color? anchor,
-      Color? dot,
+      Widget? leading,
     }) {
       final accent = anchor ?? const Color(0xFF0A84FF);
       return GestureDetector(
@@ -185,13 +189,8 @@ class _HomePageState extends State<HomePage> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (dot != null) ...[
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration:
-                      BoxDecoration(color: dot, shape: BoxShape.circle),
-                ),
+              if (leading != null) ...[
+                leading,
                 SizedBox(width: 5),
               ],
               Text(label,
@@ -231,28 +230,28 @@ class _HomePageState extends State<HomePage> {
           ],
         ),
         SizedBox(height: 8),
-        // 优先级过滤：点已选中的再次点击 = 取消筛选
+        // 标签过滤：点已选中的再次点击 = 取消筛选
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              Text('优先级',
+              Text('标签',
                   style: TextStyle(fontSize: 12, color: context.fg(0.45))),
               SizedBox(width: 8),
               pill(
                 label: '全部',
-                selected: _priorityFilter == null,
-                onTap: () => setState(() => _priorityFilter = null),
+                selected: _effectiveTagFilter == null,
+                onTap: () => setState(() => _tagFilter = null),
               ),
-              for (final p in PriorityStyle.displayOrder) ...[
+              for (final tag in AppSettings.instance.tags) ...[
                 SizedBox(width: 8),
                 pill(
-                  label: PriorityStyle.labelOf(p),
-                  dot: PriorityStyle.colorOf(p),
-                  anchor: PriorityStyle.colorOf(p),
-                  selected: _priorityFilter == p,
-                  onTap: () => setState(
-                      () => _priorityFilter = _priorityFilter == p ? null : p),
+                  label: tag.name,
+                  leading: TagIcon(tag: tag, size: 12),
+                  anchor: Color(tag.color),
+                  selected: _effectiveTagFilter == tag.id,
+                  onTap: () => setState(() => _tagFilter =
+                      _effectiveTagFilter == tag.id ? null : tag.id),
                 ),
               ],
             ],
@@ -264,9 +263,9 @@ class _HomePageState extends State<HomePage> {
 
   /// 过滤结果为空时的提示文案
   String _emptyLabel() {
-    final priority = _priorityFilter;
-    if (priority != null) {
-      return '没有「${PriorityStyle.labelOf(priority)}」优先级的日程';
+    final tagId = _effectiveTagFilter;
+    if (tagId != null) {
+      return '没有「${AppSettings.instance.tagFor(tagId).name}」标签的日程';
     }
     return _filter == 'done' ? '还没有已完成的日程' : '没有未完成的日程';
   }
@@ -315,11 +314,11 @@ class _HomePageState extends State<HomePage> {
           GlassPageRoute(
             page: DetailPage(
               item: item,
-              onPriorityChanged: (p) => repository.setPriority(item.id, p),
+              onTagChanged: (tagId) => repository.setTag(item.id, tagId),
             ),
           ),
         ),
-        onSetPriority: (p) => repository.setPriority(item.id, p),
+        onSetTag: (tagId) => repository.setTag(item.id, tagId),
         onCopy: () => Clipboard.setData(ClipboardData(text: item.rawText)),
         onDelete: () {
           repository.remove(item.id);

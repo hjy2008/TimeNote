@@ -46,7 +46,7 @@ class ScheduleRepository extends ChangeNotifier {
         : item;
     await _db.insertSchedule(fixed);
     await load();
-    // 成功落库 → 发系统通知（标题「成功添加日程」，带 紧急/中等/一般 三个按钮）
+    // 成功落库 → 发系统通知（标题「成功添加日程」，带默认标签的快捷按钮）
     await ScheduleNotifier.instance.notifyAdded(fixed);
   }
 
@@ -82,9 +82,15 @@ class ScheduleRepository extends ChangeNotifier {
     await load();
   }
 
-  /// 调整优先级（紧急 / 中等 / 一般）
-  Future<void> setPriority(String id, SchedulePriority priority) async {
-    await _db.updateSchedulePriority(priority, id);
+  /// 调整标签（2.15.0 起取代原「优先级」三档）
+  Future<void> setTag(String id, String tagId) async {
+    await _db.updateScheduleTag(tagId, id);
+    await load();
+  }
+
+  /// 标签被删除：把该标签下的日程统一改到 [toTagId]（通常是默认标签）
+  Future<void> reassignTag(String fromTagId, String toTagId) async {
+    await _db.reassignScheduleTag(fromTagId, toTagId);
     await load();
   }
 }
