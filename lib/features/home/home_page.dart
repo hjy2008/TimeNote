@@ -67,6 +67,11 @@ class _HomePageState extends State<HomePage> {
   /// 设置里「默认筛选」的上一份值：变了就同步切换当前筛选并置前
   late String _lastDefaultFilter = AppSettings.instance.defaultFilter;
 
+  /// 正在退场的日程：id → 完成后的快照。
+  /// 未完成筛选下标记完成时，卡片先留在原位播「完成 → 收缩 → 消失」，
+  /// 动画结束后才从列表移除（见 ScheduleCard.exitOnComplete）。
+  final Map<String, ScheduleItem> _exitingDone = {};
+
   /// 标签过滤：null = 全部，否则只看该标签
   String? _tagFilter;
 
@@ -98,7 +103,10 @@ class _HomePageState extends State<HomePage> {
     if (def == _lastDefaultFilter) return;
     _lastDefaultFilter = def;
     if (!mounted) return;
-    setState(() => _filter = def);
+    setState(() {
+      _filter = def;
+      _exitingDone.clear();
+    });
   }
 
   ScheduleRepository get repository => widget.repository;
@@ -119,15 +127,7 @@ class _HomePageState extends State<HomePage> {
             listenable: Listenable.merge([repository, AppSettings.instance]),
             builder: (context, _) {
               final all = repository.items;
-              final items = filterSchedules(
-                all,
-                completed: switch (_filter) {
-                  'done' => true,
-                  'undone' => false,
-                  _ => null,
-                },
-                tagId: _effectiveTagFilter,
-              );
+              final items = _visibleItems(all);
               return CustomScrollView(
                 physics: BouncingScrollPhysics(),
                 slivers: [
@@ -243,7 +243,10 @@ class _HomePageState extends State<HomePage> {
                   _ => '全部 ${all.length}',
                 },
                 selected: _filter == f,
-                onTap: () => setState(() => _filter = f),
+                onTap: () => setState(() {
+                  _filter = f;
+                  _exitingDone.clear(); // 切筛选时取消进行中的退场动画
+                }),
               ),
             ],
           ],
@@ -299,9 +302,16 @@ class _HomePageState extends State<HomePage> {
 
     // ① 置顶：未完成中距今天最近的一条；距离相同时先收到的优先。
     //    完成一条后下一次 build 会自动顺延给下一条最近的。
-    final nearest = pickPinned(items, now: now);
-
-    final rest = items.where((e) => !identical(e, nearest)).toList();
+    //    正在退场的卡片仍按「未完成」参与选择：先播完动画，置顶再换人。
+    final pinCandidates = [
+      for (final e in items)
+        _exitingDone.containsKey(e.id) ? e.copyWith(completed: false) : e,
+    ];
+    final nearestId = pickPinned(pinCandidates, now: now)?.id;
+    final nearest = nearestId == null
+        ? null
+        : items.firstWhere((e) => e.id == nearestId);
+    final rest = items.where((e) => e.id != nearestId).toList();
     final groups = <DateTime, List<ScheduleItem>>{};
     final undated = <ScheduleItem>[];
     for (final it in rest) {
@@ -326,9 +336,12 @@ class _HomePageState extends State<HomePage> {
     var index = 0;
 
     Widget buildCard(ScheduleItem item) {
+      final exiting = _exitingDone.containsKey(item.id);
       return ScheduleCard(
         key: ValueKey('card-${item.id}'),
         item: item,
+        exitOnComplete: exiting,
+        onExitComplete: exiting ? () => _onExitDone(item.id) : null,
         onTap: () => Navigator.of(context).push(
           GlassPageRoute(
             page: DetailPage(
@@ -342,9 +355,7 @@ class _HomePageState extends State<HomePage> {
         onDelete: () {
           repository.remove(item.id);
         },
-        onToggleDone: () {
-          repository.setCompleted(item.id, !item.completed);
-        },
+        onToggleDone: () => _toggleDone(item),
       );
     }
 
@@ -415,6 +426,48 @@ class _HomePageState extends State<HomePage> {
   List<String> _orderedFilters() {
     final def = AppSettings.sanitizeFilter(AppSettings.instance.defaultFilter);
     return [def, ...AppSettings.filterOptions.where((f) => f != def)];
+  }
+
+  /// 当前筛选下要渲染的列表；正在退场的卡片按原顺序插回原位
+  List<ScheduleItem> _visibleItems(List<ScheduleItem> all) {
+    final completedFilter = switch (_filter) {
+      'done' => true,
+      'undone' => false,
+      _ => null,
+    };
+    final visible = filterSchedules(
+      all,
+      completed: completedFilter,
+      tagId: _effectiveTagFilter,
+    );
+    if (_exitingDone.isEmpty) return visible;
+    final visibleIds = visible.map((e) => e.id).toSet();
+    final merged = <ScheduleItem>[];
+    for (final item in all) {
+      if (visibleIds.contains(item.id)) {
+        merged.add(_exitingDone[item.id] ?? item);
+      } else if (_exitingDone.containsKey(item.id)) {
+        merged.add(_exitingDone[item.id]!);
+      }
+    }
+    return merged;
+  }
+
+  /// 完成 / 取消完成。未完成筛选下标记完成时，先显示完成态并播退场动画，
+  /// 动画结束（ScheduleCard.onExitComplete）后才真正从列表移除。
+  void _toggleDone(ScheduleItem item) {
+    final willVanish = _filter == 'undone' && !item.completed;
+    if (!willVanish) {
+      repository.setCompleted(item.id, !item.completed);
+      return;
+    }
+    setState(() => _exitingDone[item.id] = item.copyWith(completed: true));
+    repository.setCompleted(item.id, true);
+  }
+
+  void _onExitDone(String id) {
+    if (!mounted) return;
+    setState(() => _exitingDone.remove(id));
   }
 
   Widget _buildHeader(BuildContext context, int count) {

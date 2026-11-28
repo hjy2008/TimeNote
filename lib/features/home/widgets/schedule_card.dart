@@ -23,6 +23,13 @@ class ScheduleCard extends StatefulWidget {
   /// 长按菜单里快速切换标签（传标签 id）
   final ValueChanged<String>? onSetTag;
 
+  /// 标记完成后要退场（「未完成」筛选下）：先显示完成态，再向中间收缩
+  /// 淡出、高度收起，最后回调 [onExitComplete] 让主页把这条移除。
+  final bool exitOnComplete;
+
+  /// 退场动画结束（主页收到后从列表移除这张卡）
+  final VoidCallback? onExitComplete;
+
   ScheduleCard({
     super.key,
     required this.item,
@@ -31,6 +38,8 @@ class ScheduleCard extends StatefulWidget {
     this.onDelete,
     this.onToggleDone,
     this.onSetTag,
+    this.exitOnComplete = false,
+    this.onExitComplete,
   });
 
   @override
@@ -38,10 +47,13 @@ class ScheduleCard extends StatefulWidget {
 }
 
 class _ScheduleCardState extends State<ScheduleCard>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   /// 完成状态切换时的弹簧回弹（elasticOut 会轻微过冲再落回）
   late final AnimationController _pop;
   late final Animation<double> _scale;
+
+  /// 完成后的退场动画：0~0.34 停在完成态，之后收缩淡出 + 高度收起
+  late final AnimationController _exit;
 
   ScheduleItem get item => widget.item;
 
@@ -56,6 +68,15 @@ class _ScheduleCardState extends State<ScheduleCard>
     _scale = Tween<double>(begin: 0.93, end: 1.0).animate(
       CurvedAnimation(parent: _pop, curve: Curves.elasticOut),
     );
+    _exit = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 820),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed) {
+          widget.onExitComplete?.call();
+        }
+      });
+    if (widget.exitOnComplete) _exit.forward(from: 0);
   }
 
   @override
@@ -64,11 +85,20 @@ class _ScheduleCardState extends State<ScheduleCard>
     if (oldWidget.item.completed != widget.item.completed) {
       _pop.forward(from: 0.0);
     }
+    if (widget.exitOnComplete && !oldWidget.exitOnComplete) {
+      _exit.forward(from: 0);
+    } else if (!widget.exitOnComplete &&
+        oldWidget.exitOnComplete &&
+        _exit.value != 0) {
+      // 中途切换了筛选 / 取消了这次完成：立刻恢复成正常卡片
+      _exit.value = 0;
+    }
   }
 
   @override
   void dispose() {
     _pop.dispose();
+    _exit.dispose();
     super.dispose();
   }
 
@@ -128,7 +158,30 @@ class _ScheduleCardState extends State<ScheduleCard>
 
     // RepaintBoundary：列表滚动时平移已光栅化的卡片，不再整卡重绘
     return RepaintBoundary(
-      child: SwipeActions(
+      child: AnimatedBuilder(
+        animation: _exit,
+        builder: (context, child) {
+          final t = _exit.value;
+          // 0~0.34 先停留在完成态（划掉线 + 灰勾 + 弹簧回弹），
+          // 之后向卡片中心收缩淡出，最后把高度收到 0，下方卡片平滑补位。
+          final shrink = Curves.easeInCubic
+              .transform(((t - 0.34) / 0.42).clamp(0.0, 1.0));
+          final collapse = Curves.easeInOutCubic
+              .transform(((t - 0.62) / 0.38).clamp(0.0, 1.0));
+          return Align(
+            alignment: Alignment.topCenter,
+            heightFactor: (1 - collapse).clamp(0.0, 1.0),
+            child: Opacity(
+              opacity: (1 - shrink).clamp(0.0, 1.0),
+              child: Transform.scale(
+                scale: 1 - 0.75 * shrink,
+                alignment: Alignment.center,
+                child: child,
+              ),
+            ),
+          );
+        },
+        child: SwipeActions(
         completed: item.completed,
         // 设置页「滑动操作」可对调两侧动作（AppSettings 变更会重建主页列表）
         swapSides: AppSettings.instance.swipeSwap,
@@ -274,6 +327,7 @@ class _ScheduleCardState extends State<ScheduleCard>
             ),
           ),
         ),
+      ),
     );
   }
 
