@@ -36,6 +36,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ScheduleCard), findsNothing);
     expect(repo.items.single.completed, isTrue);
+
+    // 空状态卡片入场动画的延时 Timer：推一下假时钟，避免 teardown 报 Pending timers
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('全部筛选里标记完成：卡片保留，不播退场', (tester) async {
@@ -54,5 +58,8 @@ void main() {
     expect(repo.items.single.completed, isTrue);
     final title = tester.widget<Text>(find.text('a').first);
     expect(title.style?.decoration, TextDecoration.lineThrough);
+
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
   });
 }

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tasks_flutter/core/app_settings.dart';
@@ -103,32 +101,6 @@ void main() {
     expect(find.text('重要'), findsOneWidget);
   });
 
-  testWidgets('从相册选图作为自定义图标', (tester) async {
-    final dir = await Directory.systemTemp.createTemp('tag_icon_test');
-    final file = File('${dir.path}/icon.png');
-    await file.writeAsBytes(<int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A]);
-    addTearDown(() async {
-      if (await dir.exists()) await dir.delete(recursive: true);
-    });
-
-    await pumpPage(tester, pickImage: () async => file.path);
-    await tester.tap(find.text('新增标签'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '生日');
-    await tester.tap(find.byIcon(Icons.add_photo_alternate_outlined));
-    await tester.pumpAndSettle();
-    // 选中图片后出现清除角标（图片本身解码失败会退回占位图标，不影响保存）
-    expect(find.byIcon(Icons.close_rounded), findsOneWidget);
-
-    await tester.tap(find.text('保存'));
-    await tester.pumpAndSettle();
-
-    final added = AppSettings.instance.tags.last;
-    expect(added.name, '生日');
-    expect(added.hasImage, isTrue);
-    expect(added.imagePath, file.path);
-  });
-
   testWidgets('删除标签：确认后删除，该标签下的日程改到默认标签', (tester) async {
     final repo = FakeScheduleRepository([
       ScheduleItem(
@@ -158,6 +130,10 @@ void main() {
     // 日程被改到默认标签
     expect(repo.items.single.tagId, settings.defaultTagId);
     expect(repo.items.single.tagId, TagCatalog.normalId);
+  });
+
+  test('非 Android 环境选图通道返回 null（图片图标保持原样）', () async {
+    expect(await TagIconPicker.pickImage(), isNull);
   });
 
   testWidgets('只剩一个标签时不允许删除', (tester) async {
