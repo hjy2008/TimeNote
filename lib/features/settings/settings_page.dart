@@ -112,7 +112,9 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
             children: [
               FadeSlideIn(child: _topBar()),
               SizedBox(height: 20),
-              FadeSlideIn(delay: Duration(milliseconds: 20), child: _tagSection()),
+              FadeSlideIn(delay: Duration(milliseconds: 20), child: _defaultFilterSection()),
+              SizedBox(height: 18),
+              FadeSlideIn(delay: Duration(milliseconds: 30), child: _tagSection()),
               SizedBox(height: 18),
               FadeSlideIn(delay: Duration(milliseconds: 40), child: _thresholdSection()),
               SizedBox(height: 18),
@@ -155,6 +157,60 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
           Text('设置',
               style: TextStyle(
                   fontSize: 16, color: context.fg(0.8))),
+        ],
+      );
+
+  /// 默认筛选：日程页（全部 / 未完成 / 已完成）默认选中项，并把它排在最前
+  Widget _defaultFilterSection() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('默认筛选'),
+          ListenableBuilder(
+            listenable: AppSettings.instance,
+            builder: (context, _) {
+              final f = AppSettings.instance.defaultFilter;
+              String label(String v) => switch (v) {
+                    'undone' => '未完成',
+                    'done' => '已完成',
+                    _ => '全部',
+                  };
+              return GlassCard(
+                radius: 22,
+                padding: EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('打开日程时默认看',
+                        style: TextStyle(fontSize: 15, color: context.fg(1))),
+                    SizedBox(height: 6),
+                    Text(
+                      '当前：${label(f)}；日程页会把这一项排在最前面并默认选中。',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.5,
+                          color: context.fg(0.6)),
+                    ),
+                    SizedBox(height: 14),
+                    Row(
+                      children: [
+                        _choice(f == 'all', '全部', () {
+                          AppSettings.instance.setDefaultFilter('all');
+                        }),
+                        SizedBox(width: 10),
+                        _choice(f == 'undone', '未完成', () {
+                          AppSettings.instance.setDefaultFilter('undone');
+                        }),
+                        SizedBox(width: 10),
+                        _choice(f == 'done', '已完成', () {
+                          AppSettings.instance.setDefaultFilter('done');
+                        }),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
         ],
       );
 

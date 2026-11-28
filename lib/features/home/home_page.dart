@@ -61,8 +61,11 @@ class _HomePageState extends State<HomePage> {
   _ManualState _manualState = _ManualState.idle;
   int _manualRun = 0;
 
-  /// 完成状态过滤：all / undone / done
+  /// 完成状态过滤：all / undone / done（初值 = 设置里的默认筛选）
   String _filter = 'all';
+
+  /// 设置里「默认筛选」的上一份值：变了就同步切换当前筛选并置前
+  late String _lastDefaultFilter = AppSettings.instance.defaultFilter;
 
   /// 标签过滤：null = 全部，否则只看该标签
   String? _tagFilter;
@@ -74,8 +77,28 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    // 默认筛选：进入日程页时按设置选中（设置页改过后立即同步）
+    final def = AppSettings.sanitizeFilter(AppSettings.instance.defaultFilter);
+    _filter = def;
+    _lastDefaultFilter = def;
+    AppSettings.instance.addListener(_onSettingsChanged);
     // 预读回收站数量：左下角按钮的角标要显示「回收站里有几条」
     repository.loadTrash();
+  }
+
+  @override
+  void dispose() {
+    AppSettings.instance.removeListener(_onSettingsChanged);
+    super.dispose();
+  }
+
+  /// 设置页改了「默认筛选」→ 当前筛选跟着切过去
+  void _onSettingsChanged() {
+    final def = AppSettings.sanitizeFilter(AppSettings.instance.defaultFilter);
+    if (def == _lastDefaultFilter) return;
+    _lastDefaultFilter = def;
+    if (!mounted) return;
+    setState(() => _filter = def);
   }
 
   ScheduleRepository get repository => widget.repository;
@@ -208,25 +231,21 @@ class _HomePageState extends State<HomePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // 默认筛选排在最前面（设置 → 默认筛选）；其余保持 全部 / 未完成 / 已完成
         Row(
           children: [
-            pill(
-              label: '全部 ${all.length}',
-              selected: _filter == 'all',
-              onTap: () => setState(() => _filter = 'all'),
-            ),
-            SizedBox(width: 8),
-            pill(
-              label: '未完成 $undone',
-              selected: _filter == 'undone',
-              onTap: () => setState(() => _filter = 'undone'),
-            ),
-            SizedBox(width: 8),
-            pill(
-              label: '已完成 $done',
-              selected: _filter == 'done',
-              onTap: () => setState(() => _filter = 'done'),
-            ),
+            for (final (i, f) in _orderedFilters().indexed) ...[
+              if (i > 0) SizedBox(width: 8),
+              pill(
+                label: switch (f) {
+                  'undone' => '未完成 $undone',
+                  'done' => '已完成 $done',
+                  _ => '全部 ${all.length}',
+                },
+                selected: _filter == f,
+                onTap: () => setState(() => _filter = f),
+              ),
+            ],
           ],
         ),
         SizedBox(height: 8),
@@ -390,6 +409,12 @@ class _HomePageState extends State<HomePage> {
       }
     }
     return children;
+  }
+
+  /// 筛选条顺序：默认筛选在前，其余按 全部 / 未完成 / 已完成
+  List<String> _orderedFilters() {
+    final def = AppSettings.sanitizeFilter(AppSettings.instance.defaultFilter);
+    return [def, ...AppSettings.filterOptions.where((f) => f != def)];
   }
 
   Widget _buildHeader(BuildContext context, int count) {

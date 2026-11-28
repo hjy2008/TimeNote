@@ -35,6 +35,16 @@ class AppSettings extends ChangeNotifier {
   /// 默认标签 id：新识别的日程、标签被删除后的日程都用它
   String defaultTagId = TagCatalog.defaultTagId;
 
+  /// 默认筛选：'all' = 全部（默认），'undone' = 未完成，'done' = 已完成。
+  /// 日程页进入时选中它，并把这一项排在最前面。
+  String defaultFilter = 'all';
+
+  /// 合法的默认筛选值（脏数据回落全部）
+  static const List<String> filterOptions = ['all', 'undone', 'done'];
+
+  static String sanitizeFilter(String? value) =>
+      (value != null && filterOptions.contains(value)) ? value : 'all';
+
   Future<void> load() async {
     final v = await AppDatabase.instance.getSetting('long_press_menu_persist');
     longPressMenuPersist = v != '0';
@@ -54,6 +64,9 @@ class AppSettings extends ChangeNotifier {
     tags = TagCatalog.parse(rawTags);
     final defTag = await AppDatabase.instance.getSetting('default_tag_id');
     defaultTagId = TagCatalog.sanitizeDefaultId(tags, defTag);
+    final defFilter =
+        await AppDatabase.instance.getSetting('default_filter');
+    defaultFilter = sanitizeFilter(defFilter);
     notifyListeners();
   }
 
@@ -91,6 +104,14 @@ class AppSettings extends ChangeNotifier {
     tags = list;
     notifyListeners();
     await _save('tags_json', TagCatalog.encode(tags));
+  }
+
+  Future<void> setDefaultFilter(String value) async {
+    final filter = sanitizeFilter(value);
+    if (defaultFilter == filter) return;
+    defaultFilter = filter;
+    notifyListeners();
+    await _save('default_filter', filter);
   }
 
   Future<void> setDefaultTag(String id) async {
@@ -172,6 +193,7 @@ class AppSettings extends ChangeNotifier {
     onboardingDone = false;
     tags = TagCatalog.defaults;
     defaultTagId = TagCatalog.defaultTagId;
+    defaultFilter = 'all';
     notifyListeners();
   }
 }
