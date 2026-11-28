@@ -28,7 +28,10 @@ class _PressScaleState extends State<PressScale>
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 260),
-    value: 1.0,
+    // 0 = 常态（绘制 1.0 倍），1 = 按到底（绘制 widget.scale 倍）。
+    // 初值必须是 0：写成 1.0 会让组件一出现就停在「按到底」的 1.3 倍放大状态，
+    // 要等一次按下 / 松手把控制器归零才恢复（2.11.2 修复）。
+    value: 0.0,
   );
 
   @override
