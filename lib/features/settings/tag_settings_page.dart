@@ -404,18 +404,23 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
                 ],
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('设为默认标签',
-                        style: TextStyle(
-                            fontSize: 14, color: context.fg(0.9))),
-                  ),
-                  Switch(
-                    value: _makeDefault,
-                    onChanged: (v) => setState(() => _makeDefault = v),
-                  ),
-                ],
+              // 整行可点：点文字或开关都能切换（测试 / 小屏也更好点）
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() => _makeDefault = !_makeDefault),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text('设为默认标签',
+                          style: TextStyle(
+                              fontSize: 14, color: context.fg(0.9))),
+                    ),
+                    Switch(
+                      value: _makeDefault,
+                      onChanged: (v) => setState(() => _makeDefault = v),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 8),
               Row(

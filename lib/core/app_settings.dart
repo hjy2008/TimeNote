@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/local/app_database.dart';
@@ -93,7 +95,7 @@ class AppSettings extends ChangeNotifier {
     if (tags.any((t) => t.id == tag.id)) return;
     tags = [...tags, tag];
     notifyListeners();
-    await _save('tags_json', TagCatalog.encode(tags));
+    unawaited(_save('tags_json', TagCatalog.encode(tags)));
   }
 
   Future<void> updateTag(AppTag tag) async {
@@ -103,7 +105,7 @@ class AppSettings extends ChangeNotifier {
     list[i] = tag;
     tags = list;
     notifyListeners();
-    await _save('tags_json', TagCatalog.encode(tags));
+    unawaited(_save('tags_json', TagCatalog.encode(tags)));
   }
 
   Future<void> setDefaultFilter(String value) async {
@@ -111,14 +113,14 @@ class AppSettings extends ChangeNotifier {
     if (defaultFilter == filter) return;
     defaultFilter = filter;
     notifyListeners();
-    await _save('default_filter', filter);
+    unawaited(_save('default_filter', filter));
   }
 
   Future<void> setDefaultTag(String id) async {
     if (tagById(id) == null || defaultTagId == id) return;
     defaultTagId = id;
     notifyListeners();
-    await _save('default_tag_id', id);
+    unawaited(_save('default_tag_id', id));
   }
 
   /// 删除标签（至少保留一个）。返回被删的标签：调用方可据此清理图片文件、
@@ -130,12 +132,12 @@ class AppSettings extends ChangeNotifier {
     tags = tags.where((t) => t.id != id).toList();
     if (defaultTagId == id) defaultTagId = tags.first.id;
     notifyListeners();
-    await _save('tags_json', TagCatalog.encode(tags));
-    await _save('default_tag_id', defaultTagId);
+    unawaited(_save('tags_json', TagCatalog.encode(tags)));
+    unawaited(_save('default_tag_id', defaultTagId));
     return removed;
   }
 
-  /// 设置持久化：测试环境没有 sqflite，失败只影响持久化，不让设置页崩掉
+  /// 设置持久化：后台写、不阻塞调用链（测试环境没有 sqflite，失败也不影响内存状态）
   Future<void> _save(String key, String value) async {
     try {
       await AppDatabase.instance.setSetting(key, value);
