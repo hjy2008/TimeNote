@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tasks_flutter/data/models/schedule_item.dart';
 import 'package:tasks_flutter/data/repositories/channel_repository.dart';
+import 'package:tasks_flutter/core/theme/hold_to_clear_pill.dart';
 import 'package:tasks_flutter/features/home/home_page.dart';
 import 'package:tasks_flutter/features/trash/trash_page.dart';
 
@@ -26,7 +27,7 @@ void main() {
   testWidgets('回收站为空时显示空状态', (tester) async {
     await pumpTrash(tester);
     expect(find.text('回收站是空的'), findsOneWidget);
-    expect(find.text('左右滑动恢复日程 · 长按按住可永久删除'), findsOneWidget);
+    expect(find.text('左右滑动恢复 · 长按卡片删除单条 · 右上角长按清空'), findsOneWidget);
   });
 
   testWidgets('列出回收站里的日程，并显示删除时间', (tester) async {
@@ -80,6 +81,54 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await gesture.up(); // 进度还没走满就松手
     await tester.pumpAndSettle();
+    expect(repo.trashed.length, 1);
+  });
+
+  testWidgets('长按右上角「清空」按钮一键清空回收站', (tester) async {
+    final repo = await pumpTrash(
+      tester,
+      trashed: [trashedItem('清空一'), trashedItem('清空二')],
+    );
+    expect(find.text('2 项'), findsOneWidget);
+    expect(find.byType(HoldToClearPill), findsOneWidget);
+
+    final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(HoldToClearPill)));
+    await tester.pump(const Duration(milliseconds: 200)); // 越过 kPressTimeout
+    await tester.pump(const Duration(milliseconds: 1600)); // 1.5s 走满
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(repo.trashed, isEmpty);
+    expect(find.text('回收站是空的'), findsOneWidget);
+    // 走满后按钮变为「已清空」，但不弹底部提示条
+    expect(find.text('已清空'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+
+    // 冲掉 2.4s 恢复定常态的定时器
+    await tester.pump(const Duration(milliseconds: 2500));
+  });
+
+  testWidgets('长按卡片时卡片轻微放大，松手弹回原大小', (tester) async {
+    final repo = await pumpTrash(tester, trashed: [trashedItem('按压放大')]);
+
+    double cardScale() => tester
+        .widget<Transform>(find.byKey(const ValueKey('trash-press-scale')))
+        .transform
+        .getMaxScaleOnAxis();
+
+    expect(cardScale(), closeTo(1.0, 0.001));
+
+    final gesture =
+        await tester.startGesture(tester.getCenter(find.text('按压放大')));
+    await tester.pump(const Duration(milliseconds: 520)); // 长按识别
+    await tester.pump(const Duration(milliseconds: 220)); // 放大动画走完
+    expect(cardScale(), greaterThan(1.02));
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(cardScale(), closeTo(1.0, 0.001));
+    // 没走满进度，不会删除
     expect(repo.trashed.length, 1);
   });
 

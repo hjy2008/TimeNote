@@ -1,7 +1,7 @@
 name: tasks_flutter
 description: "智能日程 · 读取通知 → 本地零样本分类 → LLM 提取 → 液态玻璃界面"
 publish_to: 'none'
-version: 2.11.2+18
+version: 2.12.0+19
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

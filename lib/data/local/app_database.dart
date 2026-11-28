@@ -142,6 +142,12 @@ class AppDatabase {
     await d.delete('schedules', where: 'id = ?', whereArgs: [id]);
   }
 
+  /// 清空回收站：把所有软删除的日程一次性永久删除
+  Future<void> deleteAllTrashedSchedules() async {
+    final d = await db;
+    await d.delete('schedules', where: 'deleted_at IS NOT NULL');
+  }
+
   Future<void> updateSchedulePriority(SchedulePriority priority, String id) async {
     final d = await db;
     await d.update(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/hold_to_clear_pill.dart';
 import '../../core/theme/liquid_glass.dart';
 import '../../data/models/schedule_item.dart';
 import '../../data/repositories/schedule_repository.dart';
@@ -40,6 +41,12 @@ class _TrashPageState extends State<TrashPage> {
 
   Future<void> _purge(ScheduleItem item) async {
     await widget.repository.purge(item.id);
+  }
+
+  /// 长按右上角「清空」走满后触发：回收站里的日程全部永久删除。
+  /// 同样不弹底部提示条——列表变空、计数归零就是反馈。
+  Future<void> _clearAll() async {
+    await widget.repository.purgeAll();
   }
 
   @override
@@ -87,13 +94,19 @@ class _TrashPageState extends State<TrashPage> {
                         );
                       },
                     ),
+                    SizedBox(width: 10),
+                    // 与日志页同款：按住 1.5s 进度环走满才清空，避免误触
+                    HoldToClearPill(
+                      onCleared: _clearAll,
+                      doneLabel: '已清空',
+                    ),
                   ],
                 ),
               ),
               Padding(
                 padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
                 child: Text(
-                  '左右滑动恢复日程 · 长按按住可永久删除',
+                  '左右滑动恢复 · 长按卡片删除单条 · 右上角长按清空',
                   style: TextStyle(fontSize: 12.5, color: context.fg(0.55)),
                 ),
               ),

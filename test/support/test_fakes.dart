@@ -44,6 +44,12 @@ class FakeScheduleRepository extends ScheduleRepository {
   }
 
   @override
+  Future<void> purgeAll() async {
+    _trashed = [];
+    notifyListeners();
+  }
+
+  @override
   Future<void> add(ScheduleItem item) async {
     _list = [..._list, item];
     notifyListeners();

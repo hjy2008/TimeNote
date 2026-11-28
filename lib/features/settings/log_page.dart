@@ -1,11 +1,8 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../core/theme/animations.dart';
+import '../../core/theme/hold_to_clear_pill.dart';
 import '../../core/theme/liquid_glass.dart';
-import '../../core/theme/press_scale.dart';
 import '../../data/repositories/channel_repository.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../services/background/notification_bridge.dart';
@@ -66,7 +63,7 @@ class _LogPageState extends State<LogPage> {
                         style: TextStyle(
                             fontSize: 16, color: context.fg(1))),
                     Spacer(),
-                    _HoldToClearPill(
+                    HoldToClearPill(
                       onCleared: () => ActivityLog.instance.clear(),
                     ),
                   ],
@@ -248,180 +245,4 @@ class _LogPageState extends State<LogPage> {
           ],
         ),
       );
-}
-
-
-/// 长按清空按钮：
-///   · 按住时外圈进度环顺时针走满（1.5s），中途松手进度环倒退归零；
-///   · 走满后按钮左右轻震，变为「对勾 + 已删除」，2.4s 后恢复。
-class _HoldToClearPill extends StatefulWidget {
-  final VoidCallback onCleared;
-  const _HoldToClearPill({required this.onCleared});
-
-  @override
-  State<_HoldToClearPill> createState() => _HoldToClearPillState();
-}
-
-class _HoldToClearPillState extends State<_HoldToClearPill>
-    with TickerProviderStateMixin {
-  static const _holdDuration = Duration(milliseconds: 1500);
-
-  late final AnimationController _progress;
-  late final AnimationController _shake;
-  bool _done = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _progress = AnimationController(vsync: this, duration: _holdDuration)
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed) _onHoldComplete();
-      });
-    _shake = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 300));
-  }
-
-  @override
-  void dispose() {
-    _progress.dispose();
-    _shake.dispose();
-    super.dispose();
-  }
-
-  void _onHoldComplete() {
-    if (_done) return;
-    HapticFeedback.mediumImpact();
-    _shake.forward(from: 0);
-    setState(() => _done = true);
-    widget.onCleared();
-    Future.delayed(const Duration(milliseconds: 2400), () {
-      if (!mounted) return;
-      setState(() => _done = false);
-      _progress.value = 0;
-    });
-  }
-
-  void _startHold() {
-    if (_done) return;
-    HapticFeedback.selectionClick();
-    _progress.forward(from: _progress.value);
-  }
-
-  void _cancelHold() {
-    if (_done) return;
-    // 中途松手：进度环倒退归零
-    _progress.animateBack(
-      0,
-      duration: Duration(milliseconds: 120 + (_progress.value * 420).round()),
-      curve: Curves.easeOut,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = context.fg(0.85);
-    // 按住弹性放大 1.3 倍，松手弹性恢复
-    return PressScale(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => _startHold(),
-        onTapUp: (_) => _cancelHold(),
-        onTapCancel: _cancelHold,
-        child: AnimatedBuilder(
-        animation: Listenable.merge([_progress, _shake]),
-        builder: (context, _) {
-          // 走满后的左右轻震（衰减正弦）
-          final st = _shake.value;
-          final dx = st == 0 || st == 1
-              ? 0.0
-              : math.sin(st * math.pi * 6) * 3.2 * (1 - st);
-
-          final ringColor =
-              _done ? const Color(0xFF00C2A8) : const Color(0xFFFF6B6B);
-
-          return Transform.translate(
-            offset: Offset(dx, 0),
-            child: CustomPaint(
-              foregroundPainter: _RingPainter(
-                progress: _progress.value,
-                color: ringColor,
-                radius: 16,
-              ),
-              child: Container(
-                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: _done
-                      ? const Color(0xFF00C2A8).withOpacity(0.14)
-                      : context.fg(0.06),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                      color: _done
-                          ? const Color(0xFF00C2A8).withOpacity(0.55)
-                          : context.fg(0.12)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: _done
-                      ? [
-                          Icon(Icons.check_rounded,
-                              size: 15, color: Color(0xFF00C2A8)),
-                          SizedBox(width: 5),
-                          Text('已删除',
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF00C2A8))),
-                        ]
-                      : [
-                          Icon(Icons.delete_sweep_outlined, size: 15, color: fg),
-                          SizedBox(width: 5),
-                          Text('清空',
-                              style: TextStyle(fontSize: 13, color: fg)),
-                        ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-      ),
-    );
-  }
-}
-
-/// 沿按钮圆角矩形外圈从顶部顺时针绘制的进度环
-class _RingPainter extends CustomPainter {
-  final double progress; // 0..1
-  final Color color;
-  final double radius;
-
-  _RingPainter({required this.progress, required this.color, required this.radius});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (progress <= 0) return;
-    final rect = (Offset.zero & size).deflate(1.0);
-    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
-    final path = Path()..addRRect(rrect);
-
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0
-      ..strokeCap = StrokeCap.round
-      ..color = color;
-
-    if (progress >= 1.0) {
-      canvas.drawPath(path, paint);
-      return;
-    }
-    // 从顶部中心（圆角矩形周长 path 起点在左上角）开始顺时针
-    final metric = path.computeMetrics().first;
-    // 先把起点挪到顶部中点附近：直接从 0 开始也可，视觉上从左上角起
-    final drawLen = metric.length * progress;
-    canvas.drawPath(metric.extractPath(0, drawLen), paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _RingPainter old) =>
-      old.progress != progress || old.color != color;
 }

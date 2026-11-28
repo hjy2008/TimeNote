@@ -70,6 +70,12 @@ class ScheduleRepository extends ChangeNotifier {
     await loadTrash();
   }
 
+  /// 清空回收站：全部永久删除（不可恢复）
+  Future<void> purgeAll() async {
+    await _db.deleteAllTrashedSchedules();
+    await loadTrash();
+  }
+
   /// 标记 / 取消完成
   Future<void> setCompleted(String id, bool completed) async {
     await _db.updateScheduleCompleted(id, completed);

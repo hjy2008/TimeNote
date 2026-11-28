@@ -36,12 +36,18 @@ class TrashCard extends StatefulWidget {
 }
 
 class _TrashCardState extends State<TrashCard>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   /// 长按按住进度：走满 = 永久删除
   late final AnimationController _hold = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
   )..addStatusListener(_onHoldStatus);
+
+  /// 按住时的轻微放大（180ms easeOutBack，略微过冲后落定）
+  late final AnimationController _press = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+  );
 
   bool _holding = false;
 
@@ -57,6 +63,7 @@ class _TrashCardState extends State<TrashCard>
     setState(() => _holding = true);
     HapticFeedback.selectionClick();
     _hold.forward(from: 0);
+    _press.forward(from: 0);
   }
 
   void _cancelHold() {
@@ -67,11 +74,17 @@ class _TrashCardState extends State<TrashCard>
       duration: const Duration(milliseconds: 160),
       curve: Curves.easeOut,
     );
+    _press.animateBack(
+      0,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
   }
 
   @override
   void dispose() {
     _hold.dispose();
+    _press.dispose();
     super.dispose();
   }
 
@@ -102,125 +115,137 @@ class _TrashCardState extends State<TrashCard>
           onLongPressStart: (_) => _startHold(),
           onLongPressEnd: (_) => _cancelHold(),
           onLongPressCancel: _cancelHold,
-          child: GlassCard(
-            radius: 24,
-            blur: 12,
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: _red.withOpacity(0.16),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: _red.withOpacity(0.4)),
+          child: AnimatedBuilder(
+            animation: _press,
+            builder: (context, child) {
+              // 按住时轻微放大（easeOutBack 过冲一点再落定），松手弹回原大小
+              final t = Curves.easeOutBack.transform(_press.value);
+              return Transform.scale(
+                key: const ValueKey('trash-press-scale'),
+                scale: 1.0 + 0.04 * t,
+                child: child,
+              );
+            },
+            child: GlassCard(
+              radius: 24,
+              blur: 12,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: _red.withOpacity(0.16),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: _red.withOpacity(0.4)),
+                        ),
+                        child: Icon(
+                          _holding
+                              ? Icons.delete_forever_rounded
+                              : Icons.delete_outline_rounded,
+                          color: _red,
+                          size: 22,
+                        ),
                       ),
-                      child: Icon(
-                        _holding
-                            ? Icons.delete_forever_rounded
-                            : Icons.delete_outline_rounded,
-                        color: _red,
-                        size: 22,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                color: context.fg(0.92),
+                                height: 1.25,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Icon(Icons.schedule_rounded,
+                                    size: 14, color: context.fg(0.7)),
+                                const SizedBox(width: 4),
+                                Text(item.timeLabel,
+                                    style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: context.fg(0.75))),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Icon(Icons.delete_sweep_outlined,
+                                    size: 14, color: context.fg(0.55)),
+                                const SizedBox(width: 4),
+                                Text(_deletedAtLabel,
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: context.fg(0.55))),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: context.fg(0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          item.sourceApp,
+                          style: TextStyle(
+                              fontSize: 10.5, color: context.fg(0.8)),
+                        ),
+                      ),
+                    ],
+                  ),
+                  // 长按按住时的红色进度条 + 提示
+                  AnimatedBuilder(
+                    animation: _hold,
+                    builder: (context, _) {
+                      if (!_holding && _hold.value <= 0.001) {
+                        return const SizedBox.shrink();
+                      }
+                      return Column(
                         children: [
-                          Text(
-                            item.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: context.fg(0.92),
-                              height: 1.25,
+                          const SizedBox(height: 10),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: LinearProgressIndicator(
+                              value: _hold.value,
+                              minHeight: 3,
+                              color: _red,
+                              backgroundColor: context.fg(0.08),
                             ),
                           ),
                           const SizedBox(height: 6),
                           Row(
                             children: [
-                              Icon(Icons.schedule_rounded,
-                                  size: 14, color: context.fg(0.7)),
-                              const SizedBox(width: 4),
-                              Text(item.timeLabel,
-                                  style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: context.fg(0.75))),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Icon(Icons.delete_sweep_outlined,
-                                  size: 14, color: context.fg(0.55)),
-                              const SizedBox(width: 4),
-                              Text(_deletedAtLabel,
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      color: context.fg(0.55))),
+                              Text(
+                                '继续按住永久删除，松手取消',
+                                style: TextStyle(
+                                    fontSize: 11, color: _red.withOpacity(0.9)),
+                              ),
                             ],
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: context.fg(0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        item.sourceApp,
-                        style: TextStyle(
-                            fontSize: 10.5, color: context.fg(0.8)),
-                      ),
-                    ),
-                  ],
-                ),
-                // 长按按住时的红色进度条 + 提示
-                AnimatedBuilder(
-                  animation: _hold,
-                  builder: (context, _) {
-                    if (!_holding && _hold.value <= 0.001) {
-                      return const SizedBox.shrink();
-                    }
-                    return Column(
-                      children: [
-                        const SizedBox(height: 10),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(2),
-                          child: LinearProgressIndicator(
-                            value: _hold.value,
-                            minHeight: 3,
-                            color: _red,
-                            backgroundColor: context.fg(0.08),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            Text(
-                              '继续按住永久删除，松手取消',
-                              style: TextStyle(
-                                  fontSize: 11, color: _red.withOpacity(0.9)),
-                            ),
-                          ],
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ],
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         ),
