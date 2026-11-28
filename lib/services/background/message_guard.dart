@@ -5,11 +5,13 @@ import '../../data/local/app_database.dart';
 
 /// 消息保障状态与系统开关操作。
 ///
-/// 「消息保障」四件套：
+/// 「消息保障」四件套 + 后台常驻：
 /// 1. 通知使用权 —— 没有它收不到任何通知（可直接查状态）；
 /// 2. 后台白名单（忽略电池优化）—— 防止后台被系统冻结（可直接查状态 + 直接申请）；
 /// 3. 自启动 —— 重启手机后自动恢复通知监听（厂商设置页，只能用户确认）；
-/// 4. 关联启动 —— 允许系统/其他应用拉起时笺，降低被冻结概率（同上）。
+/// 4. 关联启动 —— 允许系统/其他应用拉起时笺，降低被冻结概率（同上）；
+/// 5. 后台常驻 —— App 自己的前台服务（常驻静音通知），把进程钉在前台优先级，
+///    最不容易被系统 / ROM 清理；可直接开关（默认开）。
 ///
 /// 自启动 / 关联启动 Android 没有查询接口（各厂商只在安全中心里给开关），
 /// 所以本地记录「用户已确认」；后台白名单与通知使用权是实时查询的。
@@ -35,7 +37,7 @@ class MessageGuardController extends ChangeNotifier {
   /// 全局单例：设置页摘要与消息保障页共用同一份状态
   static final MessageGuardController instance = MessageGuardController();
 
-  static const int totalCount = 4;
+  static const int totalCount = 5;
 
   final MethodChannel _channel;
   final Future<String?> Function(String key) _readSetting;
@@ -45,6 +47,12 @@ class MessageGuardController extends ChangeNotifier {
   bool batteryWhitelisted = false;
   bool autoStartConfirmed = false;
   bool associateStartConfirmed = false;
+
+  /// 后台常驻（前台服务保活）是否开启
+  bool keepAliveEnabled = false;
+
+  /// 常驻服务当前是否真的在跑（关闭 / 被 ROM 拦截时为 false）
+  bool keepAliveRunning = false;
 
   /// 系统是否真的把通知监听服务连上了。
   ///
@@ -65,6 +73,7 @@ class MessageGuardController extends ChangeNotifier {
 
   int get readyCount => <bool>[
         notificationAccess,
+        keepAliveEnabled,
         batteryWhitelisted,
         autoStartConfirmed,
         associateStartConfirmed,
@@ -96,6 +105,8 @@ class MessageGuardController extends ChangeNotifier {
       notificationAccess = state['notificationAccess'] == true;
       listenerConnected = state['listenerConnected'] == true;
       batteryWhitelisted = state['batteryWhitelisted'] == true;
+      keepAliveEnabled = state['keepAliveEnabled'] == true;
+      keepAliveRunning = state['keepAliveRunning'] == true;
       manufacturer =
           (state['manufacturer'] as String? ?? '').trim().toLowerCase();
     } on MissingPluginException {
@@ -127,6 +138,24 @@ class MessageGuardController extends ChangeNotifier {
 
   Future<bool> requestBatteryWhitelist() =>
       _open('requestBatteryWhitelist');
+
+  /// 开 / 关「后台常驻」（原生前台服务保活）
+  Future<bool> setKeepAliveEnabled(bool enabled) async {
+    try {
+      final result = await _channel.invokeMethod<bool>(
+          'setKeepAliveEnabled', enabled);
+      keepAliveEnabled = result ?? enabled;
+      // 原生开关是异步生效的：重新查一次「服务是否在跑」
+      keepAliveRunning = keepAliveEnabled && keepAliveRunning;
+      notifyListeners();
+      return keepAliveEnabled;
+    } on MissingPluginException {
+      channelAvailable = false;
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<bool> openAutoStart() => _open('openAutoStartSettings');
 
@@ -196,7 +225,8 @@ class MessageGuardController extends ChangeNotifier {
       return 'OPPO / realme / 一加：设置 → 应用 → 时笺 → 自启动 / 关联启动。';
     }
     if (m.contains('vivo') || m.contains('iqoo')) {
-      return 'vivo / iQOO：设置 → 应用与权限 → 权限管理 → 自启动 / 关联启动。';
+      return 'vivo / iQOO：设置 → 应用与权限 → 权限管理 → 自启动 / 关联启动；'
+          '再到 设置 → 电池 → 后台耗电管理 → 时笺，选「允许后台高耗电」。';
     }
     if (m.contains('meizu')) return '魅族：手机管家 → 权限管理 → 自启动。';
     if (m.contains('samsung')) {

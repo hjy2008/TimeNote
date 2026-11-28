@@ -86,12 +86,18 @@ class ScheduleNotificationListener : NotificationListenerService() {
         connected = true
         // 记下来「用户授权过」，App 更新后若授权被系统清掉可据此提醒
         ListenerRebinder.markGranted(this)
+        // 取消断开后的退避重试
+        KeepAlive.onListenerConnected()
+        // 监听已经连上：把常驻服务也对齐上（后台启动可能被系统拒绝，失败静默）
+        KeepAlive.sync(this, fromForeground = false)
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         connected = false
-        // 授权还在但系统断开了监听：下次 App 前台恢复 / 更新完成时自动重绑
+        // 授权还在但系统断开了监听：立刻 requestRebind，并按 1s→8s 退避重试直到连上。
+        // 进程若还活着，这一层最有效；进程被杀的情况交给 15 分钟一次的巡检闹钟。
+        KeepAlive.onListenerDisconnected(this)
     }
 
     override fun onDestroy() {

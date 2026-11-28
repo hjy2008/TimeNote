@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import 'core/app_settings.dart';
+import 'core/theme/animations.dart';
 import 'core/theme/app_theme.dart';
 import 'data/repositories/channel_repository.dart';
 import 'data/repositories/schedule_repository.dart';
 import 'features/home/home_page.dart';
+import 'features/onboarding/guide_page.dart';
+import 'features/settings/message_guard_page.dart';
 import 'features/settings/update_prompt_host.dart';
 import 'services/background/notification_pipeline.dart';
 
@@ -40,7 +43,7 @@ class TasksApp extends StatelessWidget {
             _ => ThemeMode.system,
           },
           home: UpdatePromptHost(
-            child: HomePage(
+            child: _RootGate(
               repository: repository,
               channelRepository: channelRepository,
               pipeline: pipeline,
@@ -48,6 +51,47 @@ class TasksApp extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// 启动落地页：首次打开先展示「使用指引」，看过后进入主页。
+///
+/// 「已看过」存在 SQLite（`AppSettings.onboardingDone`），不会每次启动都弹；
+/// 想重看可走 设置 → 关于 → 使用指引（独立路由，不影响这里）。
+class _RootGate extends StatelessWidget {
+  final ScheduleRepository repository;
+  final ChannelRepository channelRepository;
+  final NotificationPipeline? pipeline;
+
+  const _RootGate({
+    required this.repository,
+    required this.channelRepository,
+    required this.pipeline,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final done = AppSettings.instance.onboardingDone;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 360),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: done
+          ? HomePage(
+              key: const ValueKey('home'),
+              repository: repository,
+              channelRepository: channelRepository,
+              pipeline: pipeline,
+            )
+          : GuidePage(
+              key: const ValueKey('guide'),
+              onFinished: () => AppSettings.instance.setOnboardingDone(true),
+              onSkip: () => AppSettings.instance.setOnboardingDone(true),
+              openGuard: () => Navigator.of(context).push(
+                GlassPageRoute(page: MessageGuardPage()),
+              ),
+            ),
     );
   }
 }

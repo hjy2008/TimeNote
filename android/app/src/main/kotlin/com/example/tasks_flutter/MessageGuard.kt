@@ -15,11 +15,13 @@ import java.util.Locale
 /**
  * 「消息保障」原生桥：查询 / 打开决定 App 能否长期接收通知的系统开关。
  *
- * 四件套：
+ * 四件套 + 后台常驻：
  * 1. 通知使用权（NotificationListenerService 系统授权）——可直接查询；
  * 2. 后台白名单（忽略电池优化）——可直接查询，也能直接弹系统确认框；
  * 3. 自启动 / 4. 关联启动——各厂商只在「安全中心 / 手机管家」里给开关，
  *    Android 没有查询接口，只能按厂商尝试打开对应页面，是否已开启由用户确认。
+ *
+ * 「后台常驻」是 App 自己的前台服务开关（[KeepAlive]），可直接读写，不需要跳系统页。
  *
  * 所有跳转都 try/catch：目标页面不存在时回退「应用详情」页，不向 Dart 抛异常。
  * 新增厂商只需在 [autoStartCandidates] 里加一行 ComponentName。
@@ -37,6 +39,12 @@ object MessageGuard {
                 "rebindListener" -> result.success(ListenerRebinder.healIfNeeded(activity, force = true))
                 "requestBatteryWhitelist" ->
                     result.success(requestBatteryWhitelist(activity))
+                "setKeepAliveEnabled" -> {
+                    // 前台常驻服务开关（活动页里调用，允许拉起前台服务）
+                    val enabled = call.arguments as? Boolean ?: true
+                    KeepAlive.setEnabled(activity, enabled)
+                    result.success(KeepAlive.isEnabled(activity))
+                }
                 "openAutoStartSettings" -> result.success(openAutoStart(activity))
                 // 关联启动在大多数 ROM 与自启动同页（MIUI 自启动管理、ColorOS 启动管理），
                 // 复用同一组候选页面即可；页面文案由 Dart 侧区分。
@@ -55,6 +63,9 @@ object MessageGuard {
         // 授权开着但监听没连上（App 更新后常见）：页面据此显示「未连接 / 重新连接」
         "listenerConnected" to ListenerRebinder.isConnected(),
         "batteryWhitelisted" to isIgnoringBatteryOptimizations(context),
+        // 后台常驻（前台服务保活）：是否开启 / 当前是否在跑
+        "keepAliveEnabled" to KeepAlive.isEnabled(context),
+        "keepAliveRunning" to KeepAlive.isRunning(),
         "manufacturer" to Build.MANUFACTURER.orEmpty(),
         "brand" to Build.BRAND.orEmpty(),
         "sdkInt" to Build.VERSION.SDK_INT,

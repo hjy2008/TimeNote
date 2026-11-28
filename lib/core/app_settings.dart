@@ -24,6 +24,10 @@ class AppSettings extends ChangeNotifier {
   /// （自动检查更新是固定行为：每次启动都查，不受开关控制）
   String? skippedUpdateVersion;
 
+  /// 是否已看过首次启动的「使用指引」（看过后不再自动弹出，
+  /// 可随时在 设置 → 关于 → 使用指引 里重看）
+  bool onboardingDone = false;
+
   Future<void> load() async {
     final v = await AppDatabase.instance.getSetting('long_press_menu_persist');
     longPressMenuPersist = v != '0';
@@ -35,6 +39,9 @@ class AppSettings extends ChangeNotifier {
     swipeSwap = s == '1';
     final skip = await AppDatabase.instance.getSetting('skip_update_version');
     skippedUpdateVersion = (skip == null || skip.isEmpty) ? null : skip;
+    final onboarded =
+        await AppDatabase.instance.getSetting('onboarding_done');
+    onboardingDone = onboarded == '1';
     notifyListeners();
   }
 
@@ -44,6 +51,15 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
     await AppDatabase.instance
         .setSetting('skip_update_version', version ?? '');
+  }
+
+  /// 记录「已看过使用指引」；传 false 可让下次启动重新展示
+  Future<void> setOnboardingDone(bool value) async {
+    if (onboardingDone == value) return;
+    onboardingDone = value;
+    notifyListeners();
+    await AppDatabase.instance
+        .setSetting('onboarding_done', value ? '1' : '0');
   }
 
   Future<void> setSwipeSwap(bool value) async {

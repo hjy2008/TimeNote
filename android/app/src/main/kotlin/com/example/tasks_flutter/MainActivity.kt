@@ -49,6 +49,8 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         // App 运行期间持续巡检通知监听服务，未连接就自动重连直到成功
         ListenerWatchdog.start(applicationContext)
+        // 前台常驻服务保活（用户可在「设置 → 消息保障 → 后台常驻」关闭）
+        KeepAlive.sync(applicationContext, fromForeground = true)
         handleOpenNotificationAccess(intent)
     }
 
@@ -62,6 +64,8 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         // 已授权但监听没连上（App 更新后常见）：静默请求系统重绑，用户不用再去开关一次
         ListenerRebinder.healIfNeeded(this)
+        // 用户从系统里关掉通知使用权 / 改了「后台常驻」后回到前台：状态对齐一次
+        KeepAlive.sync(this, fromForeground = true)
     }
 
     /** 从「通知使用权被关闭」提醒通知进来时，直接打开系统授权页 */
@@ -99,14 +103,14 @@ class MainActivity : FlutterActivity() {
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, methodChannelName)
         methodChannel = channel
 
-        // 通知按钮把优先级写进队列后发广播：App 在跑时让 Dart 立刻消费
+        // 通知按钮（改优先级 / 删除）把动作写进队列后发广播：App 在跑时让 Dart 立刻消费
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                methodChannel?.invokeMethod("onPriorityAction", null)
+                methodChannel?.invokeMethod("onScheduleAction", null)
             }
         }
         appliedReceiver = receiver
-        val filter = IntentFilter(PriorityActionReceiver.ACTION_APPLIED)
+        val filter = IntentFilter(ScheduleActionReceiver.ACTION_APPLIED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -160,8 +164,8 @@ class MainActivity : FlutterActivity() {
                     result.success(args != null && showExtractFailed(args))
                 }
                 "showTestNotification" -> result.success(showTestNotification())
-                "consumePendingPriorityActions" ->
-                    result.success(PendingPriorityStore.consume(this))
+                "consumePendingScheduleActions" ->
+                    result.success(PendingScheduleActionStore.consume(this))
                 else -> result.notImplemented()
             }
         }
@@ -266,7 +270,7 @@ class MainActivity : FlutterActivity() {
 
     /**
      * 标题固定为「成功添加日程」，正文列出该日程的标题 / 时间 / 地点，
-     * 并带「紧急 / 中等 / 一般」三个按钮直接改优先级。
+     * 并带「紧急 / 中等 / 一般」三个优先级按钮 +「删除」按钮。
      * 返回是否真的发出（无通知权限时返回 false，Dart 侧会去申请权限）。
      */
     private fun showScheduleAdded(args: Map<*, *>): Boolean {
@@ -317,6 +321,8 @@ class MainActivity : FlutterActivity() {
             .addAction(priorityAction(id, notifId, SchedulePriorityIndex.HIGH, "紧急"))
             .addAction(priorityAction(id, notifId, SchedulePriorityIndex.MEDIUM, "中等"))
             .addAction(priorityAction(id, notifId, SchedulePriorityIndex.LOW, "一般"))
+            // 第四个按钮：识别错了就直接删掉（进回收站，可恢复）
+            .addAction(deleteAction(id, notifId))
 
         return try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -453,11 +459,11 @@ class MainActivity : FlutterActivity() {
         priority: Int,
         label: String
     ): Notification.Action {
-        val intent = Intent(this, PriorityActionReceiver::class.java).apply {
-            action = PriorityActionReceiver.ACTION_SET_PRIORITY
-            putExtra(PriorityActionReceiver.EXTRA_ID, scheduleId)
-            putExtra(PriorityActionReceiver.EXTRA_PRIORITY, priority)
-            putExtra(PriorityActionReceiver.EXTRA_NOTIF_ID, notifId)
+        val intent = Intent(this, ScheduleActionReceiver::class.java).apply {
+            action = ScheduleActionReceiver.ACTION_SET_PRIORITY
+            putExtra(ScheduleActionReceiver.EXTRA_ID, scheduleId)
+            putExtra(ScheduleActionReceiver.EXTRA_PRIORITY, priority)
+            putExtra(ScheduleActionReceiver.EXTRA_NOTIF_ID, notifId)
         }
         // 每个日程的每个按钮都要有独立 requestCode，否则 extras 会被覆盖
         val requestCode = (notifId and 0x00FFFFFF) * 4 + priority
@@ -470,6 +476,31 @@ class MainActivity : FlutterActivity() {
         return Notification.Action.Builder(
             R.drawable.ic_stat_schedule,
             label,
+            pending
+        ).build()
+    }
+
+    /**
+     * 通知上的「删除」按钮：错识别 / 不想留的日程一点就移进回收站（可恢复），
+     * 和 App 内的删除是同一个语义；不拉起 App，不弹确认。
+     */
+    private fun deleteAction(scheduleId: String, notifId: Int): Notification.Action {
+        val intent = Intent(this, ScheduleActionReceiver::class.java).apply {
+            action = ScheduleActionReceiver.ACTION_DELETE
+            putExtra(ScheduleActionReceiver.EXTRA_ID, scheduleId)
+            putExtra(ScheduleActionReceiver.EXTRA_NOTIF_ID, notifId)
+        }
+        // 三个优先级按钮占 requestCode 的 +0/+1/+2，删除用 +3
+        val requestCode = (notifId and 0x00FFFFFF) * 4 + 3
+        val pending = PendingIntent.getBroadcast(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return Notification.Action.Builder(
+            R.drawable.ic_action_delete,
+            "删除",
             pending
         ).build()
     }

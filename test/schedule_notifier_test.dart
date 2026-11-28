@@ -6,7 +6,7 @@ import 'package:tasks_flutter/services/notifications/schedule_notifier.dart';
 /// 「成功添加日程」通知的 Dart 侧行为：
 /// - 通知参数包含日程 id / 标题 / 时间 / 地点
 /// - 发不出去（无权限）时自动申请一次通知权限
-/// - 通知按钮写入的优先级队列会被 applyPending 应用
+/// - 通知按钮写入的优先级 / 删除队列会被 applyPending 应用
 /// - 原生回调（App 运行中点了按钮）会立刻消费队列
 
 const MethodChannel _channel =
@@ -106,11 +106,11 @@ void main() {
       onSetPriority: (id, priority) async => applied[id] = priority,
     );
     mockHandler = (call) async {
-      if (call.method == 'consumePendingPriorityActions') {
+      if (call.method == 'consumePendingScheduleActions') {
         return <Map<Object?, Object?>>[
-          {'id': 'a', 'priority': 2},
-          {'id': 'b', 'priority': 0},
-          {'id': 'bad', 'priority': 99},
+          {'type': 'priority', 'id': 'a', 'priority': 2},
+          {'type': 'priority', 'id': 'b', 'priority': 0},
+          {'type': 'priority', 'id': 'bad', 'priority': 99},
         ];
       }
       return null;
@@ -121,6 +121,29 @@ void main() {
     expect(applied.length, 2, reason: '非法 index 应被丢弃');
     expect(applied['a'], SchedulePriority.high);
     expect(applied['b'], SchedulePriority.low);
+  });
+
+  test('applyPending 应用通知上的「删除」动作（删除优先级高于改优先级）', () async {
+    final deleted = <String>[];
+    ScheduleNotifier.instance.attach(
+      onSetPriority: (id, priority) async {},
+      onDelete: (id) async => deleted.add(id),
+    );
+    mockHandler = (call) async {
+      if (call.method == 'consumePendingScheduleActions') {
+        return <Map<Object?, Object?>>[
+          {'type': 'delete', 'id': 'sched-1'},
+          {'type': 'delete', 'id': 'sched-2'},
+          // 2.12 及更早的原生队列没有 type 字段：按改优先级处理，不应误删
+          {'id': 'sched-3', 'priority': 1},
+        ];
+      }
+      return null;
+    };
+
+    await ScheduleNotifier.instance.applyPending();
+
+    expect(deleted, <String>['sched-1', 'sched-2']);
   });
 
   test('通知权限刚授予 → 补发刚才没发出去的那条通知', () async {
@@ -154,18 +177,18 @@ void main() {
       onSetPriority: (id, priority) async => applied[id] = priority,
     );
     mockHandler = (call) async {
-      if (call.method == 'consumePendingPriorityActions') {
+      if (call.method == 'consumePendingScheduleActions') {
         return <Map<Object?, Object?>>[
-          {'id': 'x', 'priority': 1},
+          {'type': 'priority', 'id': 'x', 'priority': 1},
         ];
       }
       return null;
     };
 
-    // 模拟原生 MainActivity 的 invokeMethod("onPriorityAction")
+    // 模拟原生 MainActivity 的 invokeMethod("onScheduleAction")
     await messenger().handlePlatformMessage(
       _channel.name,
-      _codec.encodeMethodCall(const MethodCall('onPriorityAction')),
+      _codec.encodeMethodCall(const MethodCall('onScheduleAction')),
       (_) {},
     );
     await pumpEventQueue();

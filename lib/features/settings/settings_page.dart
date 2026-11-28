@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/app_settings.dart';
 import '../../core/constants.dart';
@@ -14,6 +15,7 @@ import '../../services/logging/activity_log.dart';
 import '../../services/notifications/schedule_notifier.dart';
 import '../../services/update/apk_installer.dart';
 import '../../services/update/update_service.dart';
+import '../onboarding/guide_page.dart';
 import 'llm_channels_page.dart';
 import 'log_page.dart';
 import 'message_guard_page.dart';
@@ -847,11 +849,33 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                   icon: Icons.mail_outline_rounded,
                   onTap: _sendFeedback,
                 ),
+                // 使用指引：首次启动会自动展示，这里可随时重看
+                AboutLinkRow(
+                  label: '使用指引',
+                  value: '功能与手势说明',
+                  icon: Icons.menu_book_rounded,
+                  onTap: _openGuide,
+                ),
               ],
             ),
           ),
         ],
       );
+
+  /// 重看首次启动的使用指引（独立路由，看完/关闭都回设置页）
+  Future<void> _openGuide() async {
+    HapticFeedback.selectionClick();
+    await Navigator.of(context).push(GlassPageRoute(
+      page: GuidePage(
+        fromSettings: true,
+        onSkip: () => Navigator.of(context).pop(),
+        onFinished: () => Navigator.of(context).pop(),
+        openGuard: () => Navigator.of(context).push(
+          GlassPageRoute(page: MessageGuardPage()),
+        ),
+      ),
+    ));
+  }
 
   /// 意见反馈：拉起邮件 App 写邮件界面（收件人 + 标题已填好）
   Future<void> _sendFeedback() async {

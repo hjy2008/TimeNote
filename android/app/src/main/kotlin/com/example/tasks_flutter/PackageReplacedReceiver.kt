@@ -25,6 +25,9 @@ class PackageReplacedReceiver : BroadcastReceiver() {
 
         if (ListenerRebinder.hasNotificationAccess(app)) {
             Log.i("MessageGuard", "App 更新完成：主动重绑通知监听")
+            // 覆盖安装会杀掉常驻服务、清掉定时闹钟：重新排期并尝试拉起
+            KeepAlive.scheduleAlarm(app)
+            KeepAlive.start(app, fromForeground = false)
             val pending = goAsync()
             var finished = false
             fun finish() {

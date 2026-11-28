@@ -12,6 +12,8 @@ class _MockNative {
   /// rebindListener 是否能把监听「连上」（false 用于模拟 ROM 不响应重绑）
   bool rebindConnects = true;
   bool batteryWhitelisted = false;
+  bool keepAliveEnabled = true;
+  bool keepAliveRunning = true;
   String manufacturer = 'Xiaomi';
   final List<String> calls = <String>[];
 
@@ -22,12 +24,19 @@ class _MockNative {
         'notificationAccess': notificationAccess,
         'listenerConnected': listenerConnected,
         'batteryWhitelisted': batteryWhitelisted,
+        'keepAliveEnabled': keepAliveEnabled,
+        'keepAliveRunning': keepAliveRunning,
         'manufacturer': manufacturer,
       };
     }
     if (call.method == 'rebindListener') {
       if (rebindConnects) listenerConnected = true;
       return true;
+    }
+    if (call.method == 'setKeepAliveEnabled') {
+      keepAliveEnabled = call.arguments == true;
+      keepAliveRunning = keepAliveEnabled;
+      return keepAliveEnabled;
     }
     return true;
   }
@@ -86,7 +95,9 @@ void main() {
     expect(c.batteryWhitelisted, isFalse);
     expect(c.autoStartConfirmed, isTrue);
     expect(c.associateStartConfirmed, isFalse);
-    expect(c.readyCount, 2);
+    expect(c.keepAliveEnabled, isTrue);
+    expect(c.keepAliveRunning, isTrue);
+    expect(c.readyCount, 3);
     expect(c.manufacturer, 'xiaomi');
     expect(c.vendorHint, contains('小米'));
   });
@@ -99,6 +110,7 @@ void main() {
     expect(c.channelAvailable, isFalse);
     expect(c.readyCount, 0);
     expect(c.allReady, isFalse);
+    expect(c.keepAliveEnabled, isFalse);
   });
 
   test('确认自启动 / 关联启动写入设置并即时计入就绪数', () async {
@@ -106,17 +118,50 @@ void main() {
     final store = <String, String>{};
     final c = _controller(native, store);
     await c.load();
-    expect(c.readyCount, 1); // 只有通知使用权
+    expect(c.readyCount, 2); // 通知使用权 + 后台常驻
 
     await c.setAutoStartConfirmed(true);
     await c.setAssociateStartConfirmed(true);
     expect(store[MessageGuardController.autoStartKey], '1');
     expect(store[MessageGuardController.associateStartKey], '1');
-    expect(c.readyCount, 3);
+    expect(c.readyCount, 4);
 
     await c.setAutoStartConfirmed(false);
     expect(store[MessageGuardController.autoStartKey], '0');
+    expect(c.readyCount, 3);
+  });
+
+  test('后台常驻开关：调用原生方法并即时计入就绪数', () async {
+    installMock();
+    final c = _controller(native, <String, String>{});
+    await c.load();
+    expect(c.keepAliveEnabled, isTrue);
+
+    native.calls.clear();
+    expect(await c.setKeepAliveEnabled(false), isFalse);
+    expect(native.calls, <String>['setKeepAliveEnabled']);
+    expect(c.keepAliveEnabled, isFalse);
+    expect(c.readyCount, 1); // 只剩通知使用权
+
+    await c.load();
+    expect(c.keepAliveRunning, isFalse);
+    expect(await c.setKeepAliveEnabled(true), isTrue);
+    await c.load();
+    expect(c.keepAliveEnabled, isTrue);
+    expect(c.keepAliveRunning, isTrue);
     expect(c.readyCount, 2);
+  });
+
+  testWidgets('后台常驻服务没跑起来时页面给出「重新开启」', (tester) async {
+    installMock();
+    native.keepAliveRunning = false;
+    final c = _controller(native, <String, String>{});
+    await c.load();
+    await pumpGuard(tester, c);
+
+    expect(find.text('后台常驻'), findsOneWidget);
+    expect(find.text('未运行'), findsOneWidget);
+    expect(find.text('重新开启'), findsOneWidget);
   });
 
   test('系统设置跳转调用对应原生方法', () async {
@@ -140,17 +185,19 @@ void main() {
     ]);
   });
 
-  testWidgets('消息保障页展示四项状态与进度', (tester) async {
+  testWidgets('消息保障页展示五项状态与进度', (tester) async {
     installMock();
     final c = _controller(native, <String, String>{});
     await c.load();
     await pumpGuard(tester, c);
 
     expect(find.text('通知使用权'), findsOneWidget);
+    expect(find.text('后台常驻'), findsOneWidget);
+    expect(find.text('常驻中'), findsOneWidget);
     expect(find.text('后台白名单'), findsOneWidget);
     expect(find.text('自启动'), findsOneWidget);
     expect(find.text('关联启动'), findsOneWidget);
-    expect(find.textContaining('1/4'), findsOneWidget);
+    expect(find.textContaining('2/5'), findsOneWidget);
     expect(find.text('已开启'), findsOneWidget);
     expect(find.text('未加入'), findsOneWidget);
     expect(find.text('待确认'), findsNWidgets(2));
@@ -174,7 +221,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('已加入'), findsOneWidget);
     expect(find.text('已加入白名单'), findsOneWidget);
-    expect(find.textContaining('2/4'), findsOneWidget);
+    expect(find.textContaining('3/5'), findsOneWidget);
   });
 
   testWidgets('「我已开启」确认自启动并持久化', (tester) async {
@@ -191,7 +238,7 @@ void main() {
     expect(store[MessageGuardController.autoStartKey], '1');
     expect(find.text('已确认'), findsOneWidget);
     expect(find.text('撤销确认'), findsOneWidget);
-    expect(find.textContaining('2/4'), findsOneWidget);
+    expect(find.textContaining('3/5'), findsOneWidget);
   });
 
   test('load：解析监听连接状态（授权还在但系统没重绑）', () async {

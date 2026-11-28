@@ -19,8 +19,12 @@ Future<void> main() async {
   await channelRepo.load();
   await AppSettings.instance.load();
 
-  // 「成功添加日程」通知：绑定优先级按钮回调；补上 App 未运行期间点选的优先级
-  ScheduleNotifier.instance.attach(onSetPriority: scheduleRepo.setPriority);
+  // 「成功添加日程」通知：绑定优先级 / 删除按钮回调；
+  // 补上 App 未运行期间在通知上点选的动作
+  ScheduleNotifier.instance.attach(
+    onSetPriority: scheduleRepo.setPriority,
+    onDelete: scheduleRepo.remove,
+  );
   await ScheduleNotifier.instance.applyPending();
 
   // 后台管线：加载模型 + 订阅原生通知；失败不阻塞 UI

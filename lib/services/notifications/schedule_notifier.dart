@@ -2,15 +2,16 @@ import 'package:flutter/services.dart';
 
 import '../../data/models/schedule_item.dart';
 
-/// 「成功添加日程」系统通知（含 紧急 / 中等 / 一般 三个按钮）。
+/// 「成功添加日程」系统通知（含 紧急 / 中等 / 一般 三个优先级按钮 + 删除）。
 ///
 /// 原生侧（MainActivity）负责发通知：标题固定「成功添加日程」，正文列
-/// 标题 / 时间 / 地点；点按钮不会拉起 App，而是把 {日程 id → 优先级} 写进
-/// 原生队列 [PendingPriorityStore]。
+/// 标题 / 时间 / 地点；点按钮不会拉起 App，而是把动作写进原生队列
+/// [PendingScheduleActionStore]：改优先级 `{type: priority, id, priority}`、
+/// 删除 `{type: delete, id}`。
 ///
 /// Dart 侧两条路径消费这个队列：
-/// 1. App 正在运行：原生发广播 → MainActivity 回调 `onPriorityAction` → 这里立刻
-///    `applyPending()`，仓库刷新后列表即时变色；
+/// 1. App 正在运行：原生发广播 → MainActivity 回调 `onScheduleAction` → 这里立刻
+///    `applyPending()`，仓库刷新后列表即时变色 / 该条进回收站；
 /// 2. App 没在运行：下次启动时 [applyPending] 统一补上。
 class ScheduleNotifier {
   ScheduleNotifier._();
@@ -20,12 +21,18 @@ class ScheduleNotifier {
       MethodChannel('tasks_flutter/notification_methods');
 
   /// 原生回调：按钮点选后写入队列，通知 Dart 消费
-  static const String _onPriorityActionMethod = 'onPriorityAction';
+  static const String _onScheduleActionMethod = 'onScheduleAction';
+
+  /// 2.12 及更早版本的方法名（原生旧实现），保留兼容
+  static const String _onPriorityActionLegacyMethod = 'onPriorityAction';
 
   /// 原生回调：通知权限刚授予（补发上一条没发出去的通知）
   static const String _onGrantedMethod = 'onNotificationPermissionGranted';
 
   Future<void> Function(String id, SchedulePriority priority)? _onPriority;
+
+  /// 绑定「删除」动作（通常是 ScheduleRepository.remove，进回收站）
+  Future<void> Function(String id)? _onDelete;
 
   /// 每次启动只自动申请一次通知权限，避免反复弹窗
   bool _permissionAsked = false;
@@ -33,17 +40,20 @@ class ScheduleNotifier {
   /// 最近一次添加的日程：权限刚授予时用它补发通知
   ScheduleItem? _lastAdded;
 
-  /// 绑定「应用优先级」动作（通常是 ScheduleRepository.setPriority）
+  /// 绑定「应用优先级 / 删除」动作（通常是 ScheduleRepository.setPriority / remove）
   void attach({
     required Future<void> Function(String id, SchedulePriority priority)
         onSetPriority,
+    Future<void> Function(String id)? onDelete,
   }) {
     _onPriority = onSetPriority;
+    _onDelete = onDelete;
     _channel.setMethodCallHandler(_handlePlatformCall);
   }
 
   Future<Object?> _handlePlatformCall(MethodCall call) async {
-    if (call.method == _onPriorityActionMethod) {
+    if (call.method == _onScheduleActionMethod ||
+        call.method == _onPriorityActionLegacyMethod) {
       await applyPending();
     } else if (call.method == _onGrantedMethod) {
       // 用户刚点「允许」：把刚才因为没权限而没弹出的那条补发一次
@@ -125,19 +135,28 @@ class ScheduleNotifier {
     }
   }
 
-  /// 取走原生队列里由通知按钮写入的优先级并应用（应用后队列清空）
+  /// 取走原生队列里由通知按钮写入的动作（改优先级 / 删除）并应用，应用后队列清空。
+  ///
+  /// 兼容 2.12 及更早的原生队列格式：没有 `type` 字段的按「改优先级」处理。
   Future<void> applyPending() async {
     final onSetPriority = _onPriority;
-    if (onSetPriority == null) return;
+    final onDelete = _onDelete;
+    if (onSetPriority == null && onDelete == null) return;
     try {
       final pending = await _channel
-          .invokeListMethod<Map<Object?, Object?>>('consumePendingPriorityActions');
+          .invokeListMethod<Map<Object?, Object?>>('consumePendingScheduleActions');
       if (pending == null) return;
       for (final entry in pending) {
         final id = entry['id'];
-        final priority = _priorityFromIndex(entry['priority']);
-        if (id is! String || id.isEmpty || priority == null) continue;
-        await onSetPriority(id, priority);
+        if (id is! String || id.isEmpty) continue;
+        final type = entry['type'] as String? ?? 'priority';
+        if (type == 'delete') {
+          if (onDelete != null) await onDelete(id);
+        } else {
+          final priority = _priorityFromIndex(entry['priority']);
+          if (onSetPriority == null || priority == null) continue;
+          await onSetPriority(id, priority);
+        }
       }
     } on MissingPluginException {
       // 测试 / 非 Android 环境
@@ -158,6 +177,7 @@ class ScheduleNotifier {
     _permissionAsked = false;
     _lastAdded = null;
     _onPriority = null;
+    _onDelete = null;
     _channel.setMethodCallHandler(null);
   }
 }

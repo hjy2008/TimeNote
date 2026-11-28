@@ -126,15 +126,19 @@ class _MessageGuardPageState extends State<MessageGuardPage>
                 ),
                 FadeSlideIn(
                   delay: const Duration(milliseconds: 180),
-                  child: _autoStartTile(context),
+                  child: _keepAliveTile(context),
                 ),
                 FadeSlideIn(
                   delay: const Duration(milliseconds: 220),
+                  child: _autoStartTile(context),
+                ),
+                FadeSlideIn(
+                  delay: const Duration(milliseconds: 250),
                   child: _associateTile(context),
                 ),
                 const SizedBox(height: 6),
                 FadeSlideIn(
-                  delay: const Duration(milliseconds: 260),
+                  delay: const Duration(milliseconds: 300),
                   child: _hintCard(context),
                 ),
               ],
@@ -310,6 +314,47 @@ class _MessageGuardPageState extends State<MessageGuardPage>
             : _action(
                 context, '加入白名单', () => _run(_c.requestBatteryWhitelist)),
       );
+
+  /// 后台常驻：App 自己的前台服务（常驻静音通知），把进程钉在前台优先级。
+  /// 这是 2.13.0 新增的保活手段——比自启动 / 关联启动更直接，且可精确开关。
+  Widget _keepAliveTile(BuildContext context) {
+    final enabled = _c.keepAliveEnabled;
+    final running = _c.keepAliveRunning;
+    final subtitle = enabled
+        ? (running
+            ? '常驻一条静音通知，进程保持前台优先级，监听最不容易被系统清理'
+            : '已开启，但常驻服务还没跑起来；可能刚被 ROM 拦截，点「重新开启」再试')
+        : '关掉后不占通知栏，但后台更容易被系统清理、通知可能断掉';
+    return _tile(
+      context,
+      icon: running ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+      title: '后台常驻',
+      subtitle: subtitle,
+      tone: enabled ? (running ? _Tone.good : _Tone.warn) : _Tone.warn,
+      status: enabled ? (running ? '常驻中' : '未运行') : '未常驻',
+      action: _action(
+        context,
+        enabled ? '关闭后台常驻' : '开启后台常驻',
+        () async {
+          HapticFeedback.selectionClick();
+          await _c.setKeepAliveEnabled(!enabled);
+          await _c.load();
+        },
+      ),
+      extra: enabled && !running
+          ? _link(
+              context,
+              key: const ValueKey('guard-keepalive-retry'),
+              label: '重新开启',
+              onTap: () async {
+                HapticFeedback.lightImpact();
+                await _c.setKeepAliveEnabled(true);
+                await _c.load();
+              },
+            )
+          : null,
+    );
+  }
 
   Widget _autoStartTile(BuildContext context) {
     final confirmed = _c.autoStartConfirmed;
@@ -501,6 +546,8 @@ class _MessageGuardPageState extends State<MessageGuardPage>
             const SizedBox(height: 10),
             _hintLine(context, '通知使用权', '没有它，时笺读不到任何通知。'),
             _hintLine(context, '后台白名单', '系统不会为了省电把时笺冻结。'),
+            _hintLine(context, '后台常驻',
+                '一条静音常驻通知把进程钉在前台优先级，最抗「清理后台」；不需要时可在上面关掉。'),
             _hintLine(context, '自启动 / 关联启动', '重启或清理后台后，通知监听能自动恢复。'),
             _hintLine(context, 'App 更新后',
                 '进入 App 或本页时会自动请求系统重连；仍不行就把通知使用权关掉再打开。'),
