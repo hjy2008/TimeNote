@@ -3,7 +3,7 @@
 > 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 卡片式界面呈现。
 > 全流程低功耗：最耗电的大模型只在「确实是日程」时被调用，本地判定单条仅约 6ms。
 
-> **当前版本：2.16.1**（`2.16.1+27`）。
+> **当前版本：2.16.2**（`2.16.2+28`）。
 > **版本规则**：每新增一个功能，次版本号（第二位）+1（如 2.1.0 → 2.2.0）；每修复一个 bug，修订号（第三位）+1（如 2.1.0 → 2.1.1）；同时有功能与修复时按功能走次版本号；`+` 后的构建号每次发版 +1。
 
 <p align="center">
@@ -94,7 +94,7 @@ tasks-flutter/
 │   │   ├── local/app_database.dart          # SQLite（sqflite）
 │   │   └── repositories/
 │   │       ├── schedule_repository.dart
-│   │       └── channel_repository.dart      # 渠道仓库（含激活渠道）
+│   │       └── channel_repository.dart      # 渠道仓库（激活渠道持久化到 SQLite settings）
 │   ├── services/
 │   │   ├── classification/
 │   │   │   ├── bert_tokenizer.dart          # ★BERT 分词器 Dart 移植
@@ -184,7 +184,7 @@ tasks-flutter/
 | 通知监听 | Kotlin `NotificationListenerService`（EventChannel → Dart） |
 | 系统开关 | MethodChannel 原生桥（电池优化状态查询 / 厂商自启动页跳转 / 通知监听重绑） |
 | 端侧分类 | structbert-tiny → ONNX → `onnxruntime` Dart 插件 |
-| 大模型 | 自定义渠道，支持 **OpenAI / Anthropic / Responses** 三种协议 |
+| 大模型 | 自定义渠道，支持 **OpenAI / Anthropic / Responses** 三种协议；当前渠道选择持久化（重启后保持） |
 | 存储 | SQLite（sqflite） |
 | 状态 | ChangeNotifier + ListenableBuilder |
 
@@ -201,7 +201,9 @@ tasks-flutter/
 - **请求头（可选）**：任意 Key/Value，折叠面板
 - **模型**：「获取模型」从 `/models` 拉取列表，或「手动添加」模型名
 
-保存后成为「当前渠道」。判定为日程时，提取器会用当前渠道的协议和模型发起请求。
+保存后成为「当前渠道」，选择会存进 SQLite（settings 表的 `active_channel_id`）——**重启 App 后仍是上次选中的渠道**，不会回落成列表第一个；删除当前渠道时自动回落到第一个。
+
+兼容协议用 `Wrap` 自动换行（窄屏下第三个协议不会被挤出卡片、点不到），点按区域覆盖整个胶囊；选中后在下方显示该协议的请求端点提示（OpenAI → `/chat/completions`、Anthropic → `/messages`、Responses → `/responses`，也顺便解释第三个选项是什么）。
 
 > 请求端点在 `lib/services/llm/llm_client.dart`：
 > - OpenAI → `POST {base}/chat/completions`
@@ -311,7 +313,7 @@ python tools/verify_onnx.py        # 独立验证
 
 ```bash
 flutter analyze          # 要求 error 数为 0（info/warning 不阻塞）
-flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 标签 / 标签设置 / 默认筛选 / 标签过滤生长 / 按日程时间排序 / 完成退场动画(双向) / 置顶动画 / 通知 (含标签按钮+删除) / 消息保障 (含后台常驻独立进程) / 通知状态条 / 自动更新 / 提取失败原因 / 更新弹窗 / 弹窗动画 / 主题过渡 / 大模型状态条 / 回收站 / 关于页链接行 / 按压回弹 / 长按清空 / 首次使用指引 / 监听重连状态与诊断 共 156 例
+flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 标签 / 标签设置 / 默认筛选 / 标签过滤生长 / 渠道持久化 / 兼容协议选择 / 按日程时间排序 / 完成退场动画(双向) / 置顶动画 / 通知 (含标签按钮+删除) / 消息保障 (含后台常驻独立进程) / 通知状态条 / 自动更新 / 提取失败原因 / 更新弹窗 / 弹窗动画 / 主题过渡 / 大模型状态条 / 回收站 / 关于页链接行 / 按压回弹 / 长按清空 / 首次使用指引 / 监听重连状态与诊断 共 164 例
 ```
 
 > Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
@@ -398,6 +400,11 @@ git push github master:main
 ---
 
 ## 8.5 更新日志（近期 git 变更）
+
+- **渠道选择持久化 + 兼容协议选择修复（2.16.2）**：
+  - **当前渠道持久化**：`ChannelRepository` 之前只在内存里记 `_activeId`，重启后 `load()` 直接回落到列表第一个——切完渠道再打开 App 又变回旧的。现在「当前渠道 id」存进 SQLite settings（`active_channel_id`）：冷启动先读它并校验渠道还在，删除当前渠道 / 数据损坏时回落第一个并写回，`setActive` 即时持久化。测试新增 5 例（`channel_active_persistence_test.dart`：首次默认第一个并写回 / 重启恢复 / 删除后回落 / 无效 id / 脏数据回落）。
+  - **兼容协议选择**：三个协议胶囊原来放在 `Row` 里，窄屏会把第三个「Responses」挤出卡片外导致点不到；改成 `Wrap` 自动换行 + `HitTestBehavior.opaque` 放大点按区域 + 最小高度 42，未选中文字对比度 0.60 → 0.72；选中后下方显示该协议请求端点提示（也解释「Responses」是 OpenAI 新版 Responses API）。测试新增 3 例（`llm_protocol_ui_test.dart`：三协议点选并保存 / 320dp 窄屏不溢出且第三个可点 / 提示跟随切换）。
+  - 升级：2.16.1 → 2.16.2 同签名可覆盖安装。
 
 - **标签过滤切换也生长 + 置顶卡补动画（2.16.1）**：2.16.0 只让分组卡片在过滤条件变化时重新生长，而按标签过滤后往往只剩一两条日程——最显眼的「最近」置顶卡不在 `FadeSlideIn` 里，看起来像「标签过滤没有动画」。这版给置顶区外层也包一层同款生长入场（`fromScale: 0.86` + 淡入 + 上滑 12px，520ms）；key 只带过滤签名 `enter-<filter>|<tag>-pinned`，置顶换人时 key 不变，`PinnedSection` 内部的交叉切换动画照常工作。切标签过滤时也清掉进行中的退场状态（与切换完成状态筛选一致）。测试新增「切换标签过滤时，置顶卡也播生长 + 淡入动画」1 例，155 → **156 例**。
   - 升级：2.16.0 → 2.16.1 同签名可覆盖安装。
