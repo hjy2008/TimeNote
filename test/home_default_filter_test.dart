@@ -56,14 +56,24 @@ void main() {
           start: today.add(const Duration(days: 1)), completed: true),
     ]);
     await pumpHome(tester, repo);
-    expect(cardIds(tester), ['undone-1']);
+    // 默认「全部」：两条都在
+    expect(cardIds(tester).length, 2);
 
     await AppSettings.instance.setDefaultFilter('done');
     await tester.pumpAndSettle();
     expect(cardIds(tester), ['done-1']);
 
+    await AppSettings.instance.setDefaultFilter('undone');
+    await tester.pumpAndSettle();
+    expect(cardIds(tester), ['undone-1']);
+
     await AppSettings.instance.setDefaultFilter('all');
     await tester.pumpAndSettle();
     expect(cardIds(tester).length, 2);
+
+    // 卡片入场动画的延时 Timer 还在队列里：多推一会儿，避免 test 结束时
+    // 报 "Pending timers"（pumpAndSettle 在无帧调度时不会主动推进假时钟）
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
   });
 }
