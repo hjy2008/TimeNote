@@ -282,39 +282,65 @@ class _LlmChannelPageState extends State<LlmChannelPage> {
         ),
       );
 
+  /// 兼容协议选择：用 Wrap 自动换行——手机窄屏时第三个协议不会被
+  /// 挤出卡片外（挤出去就点不到了），点按区域也放大到整块胶囊。
   Widget _protocolSelector() {
-    return Row(
-      children: LlmProtocol.values.map((p) {
-        final active = _protocol == p;
-        return Padding(
-          padding: EdgeInsets.only(right: 8),
-          child: GestureDetector(
-            onTap: () => setState(() => _protocol = p),
-            child: AnimatedContainer(
-              duration: Duration(milliseconds: 180),
-              padding:
-                  EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: active
-                    ? context.fg(0.22)
-                    : context.fg(0.05),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                    color: active
-                        ? context.fg(0.55)
-                        : context.fg(0.12)),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: LlmProtocol.values.map((p) {
+            final active = _protocol == p;
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _protocol = p),
+              child: AnimatedContainer(
+                duration: Duration(milliseconds: 180),
+                constraints: BoxConstraints(minHeight: 42),
+                alignment: Alignment.center,
+                padding:
+                    EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: active
+                      ? context.fg(0.22)
+                      : context.fg(0.05),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                      color: active
+                          ? context.fg(0.55)
+                          : context.fg(0.12)),
+                ),
+                child: Text(p.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                        fontSize: 13.5,
+                        color: active ? context.fg(1) : context.fg(0.72),
+                        fontWeight:
+                            active ? FontWeight.w600 : FontWeight.w400)),
               ),
-              child: Text(p.label,
-                  style: TextStyle(
-                      fontSize: 13.5,
-                      color: active ? context.fg(1) : context.fg(0.60),
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
-            ),
-          ),
-        );
-      }).toList(),
+            );
+          }).toList(),
+        ),
+        SizedBox(height: 10),
+        Text(_protocolHint,
+            style: TextStyle(
+                fontSize: 12, height: 1.5, color: context.fg(0.45))),
+      ],
     );
   }
+
+  /// 当前协议的请求格式提示（也解释第三个选项「Responses」是什么）
+  String get _protocolHint => switch (_protocol) {
+        LlmProtocol.openai =>
+          'OpenAI 兼容：POST {Base URL}/chat/completions，Base URL 一般以 /v1 结尾',
+        LlmProtocol.anthropic =>
+          'Anthropic 兼容：POST {Base URL}/messages，用 x-api-key 鉴权',
+        LlmProtocol.responses =>
+          'OpenAI Responses：POST {Base URL}/responses，OpenAI 新版 Responses API',
+      };
 
   Widget _headersSection() {
     return Column(
