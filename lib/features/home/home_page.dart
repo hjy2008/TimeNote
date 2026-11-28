@@ -267,7 +267,10 @@ class _HomePageState extends State<HomePage> {
               pill(
                 label: '全部',
                 selected: _effectiveTagFilter == null,
-                onTap: () => setState(() => _tagFilter = null),
+                onTap: () => setState(() {
+                  _tagFilter = null;
+                  _exiting.clear(); // 切标签过滤时取消进行中的退场动画
+                }),
               ),
               for (final tag in AppSettings.instance.tags) ...[
                 SizedBox(width: 8),
@@ -276,8 +279,11 @@ class _HomePageState extends State<HomePage> {
                   leading: TagIcon(tag: tag, size: 12),
                   anchor: Color(tag.color),
                   selected: _effectiveTagFilter == tag.id,
-                  onTap: () => setState(() => _tagFilter =
-                      _effectiveTagFilter == tag.id ? null : tag.id),
+                  onTap: () => setState(() {
+                    _tagFilter =
+                        _effectiveTagFilter == tag.id ? null : tag.id;
+                    _exiting.clear(); // 切标签过滤时取消进行中的退场动画
+                  }),
                 ),
               ],
             ],
@@ -378,10 +384,19 @@ class _HomePageState extends State<HomePage> {
 
     if (nearest != null) {
       // 置顶卡片带切换动画：换人时旧卡淡出收缩、新卡从上方轻落
-      children.add(PinnedSection(
-        key: const ValueKey('pinned-section'),
-        item: nearest,
-        card: buildCard(nearest),
+      // 外层同样包一层生长入场：切换 全部 / 未完成 / 已完成 或标签过滤时，
+      // 置顶卡也一起「长出来」。key 只带过滤签名（不带 id）——
+      // 置顶换人时 key 不变，PinnedSection 内部的切换动画照常工作。
+      children.add(FadeSlideIn(
+        key: ValueKey('enter-$_listSignature-pinned'),
+        duration: const Duration(milliseconds: 520),
+        offsetY: 12,
+        fromScale: 0.86,
+        child: PinnedSection(
+          key: const ValueKey('pinned-section'),
+          item: nearest,
+          card: buildCard(nearest),
+        ),
       ));
     }
 
