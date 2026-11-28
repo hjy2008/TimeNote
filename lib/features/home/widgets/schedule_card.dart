@@ -23,12 +23,12 @@ class ScheduleCard extends StatefulWidget {
   /// 长按菜单里快速切换标签（传标签 id）
   final ValueChanged<String>? onSetTag;
 
-  /// 标记完成后要退场（「未完成」筛选下）：先显示完成态，再向中间收缩
-  /// 淡出、高度收起，最后回调 [onExitComplete] 让主页把这条移除。
-  final bool exitOnComplete;
+  /// 完成状态切换后要退场（当前筛选下这条会离开列表）：先显示切换后的
+  /// 状态，再向中间收缩淡出、高度收起，最后回调 [onExitFinished] 让主页移除。
+  final bool exitOnToggle;
 
   /// 退场动画结束（主页收到后从列表移除这张卡）
-  final VoidCallback? onExitComplete;
+  final VoidCallback? onExitFinished;
 
   ScheduleCard({
     super.key,
@@ -38,8 +38,8 @@ class ScheduleCard extends StatefulWidget {
     this.onDelete,
     this.onToggleDone,
     this.onSetTag,
-    this.exitOnComplete = false,
-    this.onExitComplete,
+    this.exitOnToggle = false,
+    this.onExitFinished,
   });
 
   @override
@@ -52,7 +52,7 @@ class _ScheduleCardState extends State<ScheduleCard>
   late final AnimationController _pop;
   late final Animation<double> _scale;
 
-  /// 完成后的退场动画：0~0.34 停在完成态，之后收缩淡出 + 高度收起
+  /// 状态切换后的退场动画：0~0.34 停在切换后的状态，之后收缩淡出 + 高度收起
   late final AnimationController _exit;
 
   ScheduleItem get item => widget.item;
@@ -73,10 +73,10 @@ class _ScheduleCardState extends State<ScheduleCard>
       duration: const Duration(milliseconds: 820),
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed) {
-          widget.onExitComplete?.call();
+          widget.onExitFinished?.call();
         }
       });
-    if (widget.exitOnComplete) _exit.forward(from: 0);
+    if (widget.exitOnToggle) _exit.forward(from: 0);
   }
 
   @override
@@ -85,12 +85,12 @@ class _ScheduleCardState extends State<ScheduleCard>
     if (oldWidget.item.completed != widget.item.completed) {
       _pop.forward(from: 0.0);
     }
-    if (widget.exitOnComplete && !oldWidget.exitOnComplete) {
+    if (widget.exitOnToggle && !oldWidget.exitOnToggle) {
       _exit.forward(from: 0);
-    } else if (!widget.exitOnComplete &&
-        oldWidget.exitOnComplete &&
+    } else if (!widget.exitOnToggle &&
+        oldWidget.exitOnToggle &&
         _exit.value != 0) {
-      // 中途切换了筛选 / 取消了这次完成：立刻恢复成正常卡片
+      // 中途切换了筛选：立刻恢复成正常卡片
       _exit.value = 0;
     }
   }
@@ -162,7 +162,7 @@ class _ScheduleCardState extends State<ScheduleCard>
         animation: _exit,
         builder: (context, child) {
           final t = _exit.value;
-          // 0~0.34 先停留在完成态（划掉线 + 灰勾 + 弹簧回弹），
+          // 0~0.34 先停留在切换后的状态（完成→划线灰勾；取消完成→恢复正常），
           // 之后向卡片中心收缩淡出，最后把高度收到 0，下方卡片平滑补位。
           final shrink = Curves.easeInCubic
               .transform(((t - 0.34) / 0.42).clamp(0.0, 1.0));

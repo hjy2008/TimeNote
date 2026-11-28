@@ -67,10 +67,11 @@ class _HomePageState extends State<HomePage> {
   /// 设置里「默认筛选」的上一份值：变了就同步切换当前筛选并置前
   late String _lastDefaultFilter = AppSettings.instance.defaultFilter;
 
-  /// 正在退场的日程：id → 完成后的快照。
-  /// 未完成筛选下标记完成时，卡片先留在原位播「完成 → 收缩 → 消失」，
-  /// 动画结束后才从列表移除（见 ScheduleCard.exitOnComplete）。
-  final Map<String, ScheduleItem> _exitingDone = {};
+  /// 正在退场的日程：id → 完成状态切换前后的两份快照。
+  /// 「未完成」里标记完成、「已完成」里取消完成时，卡片都先留在原位播
+  /// 「状态切换 → 向中心收缩 → 消失」，动画结束后才从列表移除
+  /// （见 ScheduleCard.exitOnToggle）。
+  final Map<String, _ExitingToggle> _exiting = {};
 
   /// 标签过滤：null = 全部，否则只看该标签
   String? _tagFilter;
@@ -105,7 +106,7 @@ class _HomePageState extends State<HomePage> {
     if (!mounted) return;
     setState(() {
       _filter = def;
-      _exitingDone.clear();
+      _exiting.clear();
     });
   }
 
@@ -245,7 +246,7 @@ class _HomePageState extends State<HomePage> {
                 selected: _filter == f,
                 onTap: () => setState(() {
                   _filter = f;
-                  _exitingDone.clear(); // 切筛选时取消进行中的退场动画
+                  _exiting.clear(); // 切筛选时取消进行中的退场动画
                 }),
               ),
             ],
@@ -302,10 +303,9 @@ class _HomePageState extends State<HomePage> {
 
     // ① 置顶：未完成中距今天最近的一条；距离相同时先收到的优先。
     //    完成一条后下一次 build 会自动顺延给下一条最近的。
-    //    正在退场的卡片仍按「未完成」参与选择：先播完动画，置顶再换人。
+    //    正在退场的卡片按「切换前」的状态参与选择：先播完动画，置顶再换人。
     final pinCandidates = [
-      for (final e in items)
-        _exitingDone.containsKey(e.id) ? e.copyWith(completed: false) : e,
+      for (final e in items) _exiting[e.id]?.before ?? e,
     ];
     final nearestId = pickPinned(pinCandidates, now: now)?.id;
     final nearest = nearestId == null
@@ -336,12 +336,12 @@ class _HomePageState extends State<HomePage> {
     var index = 0;
 
     Widget buildCard(ScheduleItem item) {
-      final exiting = _exitingDone.containsKey(item.id);
+      final exiting = _exiting.containsKey(item.id);
       return ScheduleCard(
         key: ValueKey('card-${item.id}'),
         item: item,
-        exitOnComplete: exiting,
-        onExitComplete: exiting ? () => _onExitDone(item.id) : null,
+        exitOnToggle: exiting,
+        onExitFinished: exiting ? () => _onExitFinished(item.id) : null,
         onTap: () => Navigator.of(context).push(
           GlassPageRoute(
             page: DetailPage(
@@ -428,7 +428,7 @@ class _HomePageState extends State<HomePage> {
     return [def, ...AppSettings.filterOptions.where((f) => f != def)];
   }
 
-  /// 当前筛选下要渲染的列表；正在退场的卡片按原顺序插回原位
+  /// 当前筛选下要渲染的列表；正在退场的卡片（切换后的状态）按原顺序插回原位
   List<ScheduleItem> _visibleItems(List<ScheduleItem> all) {
     final completedFilter = switch (_filter) {
       'done' => true,
@@ -440,34 +440,39 @@ class _HomePageState extends State<HomePage> {
       completed: completedFilter,
       tagId: _effectiveTagFilter,
     );
-    if (_exitingDone.isEmpty) return visible;
+    if (_exiting.isEmpty) return visible;
     final visibleIds = visible.map((e) => e.id).toSet();
     final merged = <ScheduleItem>[];
     for (final item in all) {
       if (visibleIds.contains(item.id)) {
-        merged.add(_exitingDone[item.id] ?? item);
-      } else if (_exitingDone.containsKey(item.id)) {
-        merged.add(_exitingDone[item.id]!);
+        merged.add(_exiting[item.id]?.after ?? item);
+      } else if (_exiting.containsKey(item.id)) {
+        merged.add(_exiting[item.id]!.after);
       }
     }
     return merged;
   }
 
-  /// 完成 / 取消完成。未完成筛选下标记完成时，先显示完成态并播退场动画，
-  /// 动画结束（ScheduleCard.onExitComplete）后才真正从列表移除。
+  /// 完成 / 取消完成。
+  ///
+  /// 当前筛选下这条要消失时（未完成里标记完成 / 已完成里取消完成），
+  /// 先留在列表里显示切换后的状态并播退场动画，动画结束
+  /// （ScheduleCard.onExitFinished）后才真正移除；「全部」里则保留卡片。
   void _toggleDone(ScheduleItem item) {
-    final willVanish = _filter == 'undone' && !item.completed;
+    final next = item.copyWith(completed: !item.completed);
+    final willVanish = (_filter == 'undone' && !item.completed) ||
+        (_filter == 'done' && item.completed);
     if (!willVanish) {
-      repository.setCompleted(item.id, !item.completed);
+      repository.setCompleted(item.id, next.completed);
       return;
     }
-    setState(() => _exitingDone[item.id] = item.copyWith(completed: true));
-    repository.setCompleted(item.id, true);
+    setState(() => _exiting[item.id] = _ExitingToggle(item, next));
+    repository.setCompleted(item.id, next.completed);
   }
 
-  void _onExitDone(String id) {
+  void _onExitFinished(String id) {
     if (!mounted) return;
-    setState(() => _exitingDone.remove(id));
+    setState(() => _exiting.remove(id));
   }
 
   Widget _buildHeader(BuildContext context, int count) {
@@ -918,6 +923,14 @@ class _GrowClipper extends CustomClipper<Path> {
 /// 全局面板 Key：供裁剪器把按钮全局坐标换算到面板局部坐标。
 /// （同一时刻只有一个输入面板，安全复用）
 final GlobalKey _panelKey = GlobalKey();
+
+/// 完成状态切换后正在退场的卡片：切换前 / 后的两份快照。
+/// 渲染用 after（卡片先显示切换后的样子），置顶选择用 before（避免动画中途换人）。
+class _ExitingToggle {
+  final ScheduleItem before;
+  final ScheduleItem after;
+  const _ExitingToggle(this.before, this.after);
+}
 
 /// 右下角按钮状态：空闲 / 分析中 / 成功 / 失败
 enum _ManualState { idle, loading, success, failed }
