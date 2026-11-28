@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tasks_flutter/core/app_settings.dart';
+import 'package:tasks_flutter/core/theme/animations.dart';
+import 'package:tasks_flutter/features/home/widgets/schedule_card.dart';
 
 import 'support/test_fakes.dart';
 
@@ -74,6 +76,60 @@ void main() {
     // 卡片入场动画的延时 Timer 还在队列里：多推一会儿，避免 test 结束时
     // 报 "Pending timers"（pumpAndSettle 在无帧调度时不会主动推进假时钟）
     await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('切换过滤器时，新出现的卡片播「生长 + 淡入」动画', (tester) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day, 12);
+    final repo = FakeScheduleRepository([
+      makeItem('undone-1', start: today, created: DateTime(2026, 1, 1)),
+      makeItem('done-1',
+          start: today.add(const Duration(days: 1)),
+          completed: true,
+          created: DateTime(2026, 1, 2)),
+    ]);
+    await pumpHome(tester, repo);
+    expect(cardIds(tester).length, 2);
+
+    // 切到「已完成」：新出现的卡片从缩小 + 半透明状态开始生长
+    await tester.tap(find.text('已完成 1'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 10));
+
+    expect(cardIds(tester), ['done-1']);
+    final entry = find
+        .ancestor(
+            of: find.byType(ScheduleCard),
+            matching: find.byType(FadeSlideIn))
+        .first;
+    final faded = tester
+        .widgetList<Opacity>(
+            find.descendant(of: entry, matching: find.byType(Opacity)))
+        .first;
+    expect(faded.opacity, lessThan(1.0));
+    final transforms = tester
+        .widgetList<Transform>(
+            find.descendant(of: entry, matching: find.byType(Transform)))
+        .toList();
+    // [0] 上滑平移；[1] 生长缩放（< 1 说明还在「长」）。
+    // 注意 Matrix4 的 z 轴固定为 1，getMaxScaleOnAxis 会恒为 1，这里取 x 轴缩放。
+    expect(transforms.length, greaterThanOrEqualTo(2));
+    expect(transforms[1].transform.storage[0], lessThan(1.0));
+
+    await tester.pumpAndSettle();
+    // 动画结束后恢复原大小、完全不透明
+    final settled = tester
+        .widgetList<Opacity>(
+            find.descendant(of: entry, matching: find.byType(Opacity)))
+        .first;
+    expect(settled.opacity, 1.0);
+
+    // 切回「全部」：两张都重新生长出现
+    await tester.tap(find.text('全部 2'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(cardIds(tester).length, 2);
     await tester.pumpAndSettle();
   });
 }

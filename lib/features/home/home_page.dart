@@ -80,6 +80,9 @@ class _HomePageState extends State<HomePage> {
   String? get _effectiveTagFilter =>
       AppSettings.instance.tagById(_tagFilter ?? '') != null ? _tagFilter : null;
 
+  /// 过滤条件签名：变化时列表卡片会重新播「生长 + 淡入」入场动画
+  String get _listSignature => '$_filter|${_effectiveTagFilter ?? 'all'}';
+
   @override
   void initState() {
     super.initState();
@@ -360,8 +363,14 @@ class _HomePageState extends State<HomePage> {
     }
 
     void addCard(ScheduleItem item) {
+      // key 里带过滤条件：切换 全部 / 未完成 / 已完成（或标签）时卡片重新挂载，
+      // 从而重播「从缩小生长到原大小 + 淡入上滑」的入场动画。
       children.add(FadeSlideIn(
-        delay: Duration(milliseconds: 60 + (index * 45).clamp(0, 400)),
+        key: ValueKey('enter-$_listSignature-${item.id}'),
+        delay: Duration(milliseconds: 40 + (index * 40).clamp(0, 360)),
+        duration: const Duration(milliseconds: 520),
+        offsetY: 12,
+        fromScale: 0.86,
         child: buildCard(item),
       ));
       index++;

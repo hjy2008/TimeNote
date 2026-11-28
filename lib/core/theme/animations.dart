@@ -37,18 +37,23 @@ class GlassPageRoute<T> extends PageRouteBuilder<T> {
         );
 }
 
-/// 入场动画：延迟 + 淡入 + 上滑（用于卡片错峰入场）
+/// 入场动画：延迟 + 淡入 + 上滑（可选从缩小状态「生长」到原大小）。
+///
+/// [fromScale] < 1 时叠加 easeOutBack 的缩放生长（轻微过冲后落定），
+/// 用于列表切换过滤器后卡片重新出现的效果；默认 1.0 = 只淡入上滑。
 class FadeSlideIn extends StatefulWidget {
   final Widget child;
   final Duration delay;
   final Duration duration;
   final double offsetY;
+  final double fromScale;
   const FadeSlideIn({
     super.key,
     required this.child,
     this.delay = Duration.zero,
     this.duration = const Duration(milliseconds: 460),
     this.offsetY = 18,
+    this.fromScale = 1.0,
   });
 
   @override
@@ -59,12 +64,15 @@ class _FadeSlideInState extends State<FadeSlideIn>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<double> _curve;
+  late final Animation<double> _grow;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this, duration: widget.duration);
     _curve = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    // 生长曲线允许轻微过冲（0.86 → 约 1.02 → 1.0），更像「长出来」
+    _grow = CurvedAnimation(parent: _controller, curve: Curves.easeOutBack);
     Future.delayed(widget.delay, () {
       if (mounted) _controller.forward();
     });
@@ -80,13 +88,21 @@ class _FadeSlideInState extends State<FadeSlideIn>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _curve,
-      builder: (context, child) => Opacity(
-        opacity: _curve.value,
-        child: Transform.translate(
-          offset: Offset(0, (1 - _curve.value) * widget.offsetY),
-          child: child,
-        ),
-      ),
+      builder: (context, child) {
+        final t = _curve.value;
+        Widget content = child!;
+        if (widget.fromScale != 1.0) {
+          final grow = widget.fromScale + (1 - widget.fromScale) * _grow.value;
+          content = Transform.scale(scale: grow, child: content);
+        }
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, (1 - t) * widget.offsetY),
+            child: content,
+          ),
+        );
+      },
       child: widget.child,
     );
   }
