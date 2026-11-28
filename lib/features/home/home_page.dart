@@ -23,7 +23,7 @@ import 'widgets/pinned_section.dart';
 import 'widgets/schedule_card.dart';
 import '../../core/theme/app_theme.dart';
 
-/// 主页：时间线（按天分组、新→旧排序；错峰入场动画 + 平滑转场）
+/// 主页：时间线（置顶「最近」+ 其余严格按日程时间升序分组；错峰入场动画 + 平滑转场）
 class HomePage extends StatefulWidget {
   final ScheduleRepository repository;
   final ChannelRepository channelRepository;
@@ -271,11 +271,13 @@ class _HomePageState extends State<HomePage> {
     return _filter == 'done' ? '还没有已完成的日程' : '没有未完成的日程';
   }
 
-  /// 未完成中距今天最近的日程置顶；其余按天分组、组内按时间新→旧
+  /// 「最近」置顶之后，其余**严格按日程里提取出的开始时间**升序分组：
+  /// 今天 → 明天 → 以后 → 过去的日期（最近的过去优先）→ 时间待定。
   List<Widget> _buildGroups(BuildContext context, List<ScheduleItem> items) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final tomorrow = today.add(const Duration(days: 1));
+    final yesterday = today.subtract(const Duration(days: 1));
 
     // ① 置顶：未完成中距今天最近的一条；距离相同时先收到的优先。
     //    完成一条后下一次 build 会自动顺延给下一条最近的。
@@ -283,11 +285,24 @@ class _HomePageState extends State<HomePage> {
 
     final rest = items.where((e) => !identical(e, nearest)).toList();
     final groups = <DateTime, List<ScheduleItem>>{};
+    final undated = <ScheduleItem>[];
     for (final it in rest) {
-      groups.putIfAbsent(dayKeyOf(it), () => []).add(it);
+      final day = scheduledDayOf(it);
+      if (day == null) {
+        undated.add(it); // 时间待定：没有可排序的时间，放在最后
+      } else {
+        groups.putIfAbsent(day, () => []).add(it);
+      }
     }
+    // 日期顺序：今天 / 未来按日期升序在前，过去按日期倒序在后（最近的过去优先）
     final days = groups.keys.toList()
-      ..sort((a, b) => b.compareTo(a)); // 新日期在上
+      ..sort((a, b) {
+        final aFuture = !a.isBefore(today);
+        final bFuture = !b.isBefore(today);
+        if (aFuture != bFuture) return aFuture ? -1 : 1;
+        return aFuture ? a.compareTo(b) : b.compareTo(a);
+      });
+    undated.sort(compareByScheduleTime);
 
     final children = <Widget>[];
     var index = 0;
@@ -332,18 +347,8 @@ class _HomePageState extends State<HomePage> {
       ));
     }
 
-    for (final day in days) {
-      final list = groups[day]!
-        ..sort((a, b) {
-          final ta = a.startTime ?? a.createdAt;
-          final tb = b.startTime ?? b.createdAt;
-          return tb.compareTo(ta); // 新→旧
-        });
-      final label = day == today
-          ? '今天'
-          : day == tomorrow
-              ? '明天'
-              : DateFormat('M月d日 EEEE').format(day);
+    // 分组标题：日期名 + 当天项数
+    void addHeader(String label, int count) {
       children.add(Padding(
         padding: EdgeInsets.fromLTRB(6, index == 0 ? 6 : 26, 6, 12),
         child: Row(
@@ -354,13 +359,34 @@ class _HomePageState extends State<HomePage> {
                     fontWeight: FontWeight.w600,
                     color: context.fg(0.65))),
             SizedBox(width: 8),
-            Text('${list.length} 项',
+            Text('$count 项',
                 style: TextStyle(
                     fontSize: 12, color: context.fg(0.45))),
           ],
         ),
       ));
+    }
+
+    String dayLabel(DateTime day) {
+      if (day == today) return '今天';
+      if (day == tomorrow) return '明天';
+      if (day == yesterday) return '昨天';
+      return DateFormat('M月d日 EEEE').format(day);
+    }
+
+    for (final day in days) {
+      // 组内按开始时间从早到晚（同一时刻按接收时间早→晚）
+      final list = groups[day]!..sort(compareByScheduleTime);
+      addHeader(dayLabel(day), list.length);
       for (final item in list) {
+        addCard(item);
+      }
+    }
+
+    // 「时间待定」统一放最后：没有可排序的时间，不跟具体日期混排
+    if (undated.isNotEmpty) {
+      addHeader('时间待定', undated.length);
+      for (final item in undated) {
         addCard(item);
       }
     }

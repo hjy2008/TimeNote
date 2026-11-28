@@ -108,6 +108,58 @@ void main() {
     });
   });
 
+  group('按日程时间排序（2.15.0 修复）', () {
+    test('有开始时间的按开始时间升序，不再按接收时间新→旧', () {
+      final items = [
+        makeItem('late',
+            start: day(1, hour: 18), created: DateTime(2026, 11, 20)),
+        makeItem('early',
+            start: day(1, hour: 8), created: DateTime(2026, 11, 26)),
+      ];
+      expect(sortedByScheduleTime(items).map((e) => e.id), ['early', 'late']);
+    });
+
+    test('时间待定排最后，内部按接收时间早→晚', () {
+      final items = [
+        makeItem('no-time-2', created: DateTime(2026, 11, 26, 9)),
+        makeItem('dated', start: day(0, hour: 20)),
+        makeItem('no-time-1', created: DateTime(2026, 11, 26, 8)),
+      ];
+      expect(sortedByScheduleTime(items).map((e) => e.id),
+          ['dated', 'no-time-1', 'no-time-2']);
+    });
+
+    test('开始时间相同 → 按接收时间先后，再相同按 id 稳定排序', () {
+      final t = day(2, hour: 9);
+      final items = [
+        makeItem('b', start: t, created: DateTime(2026, 11, 27, 9)),
+        makeItem('a', start: t, created: DateTime(2026, 11, 27, 9)),
+        makeItem('c', start: t, created: DateTime(2026, 11, 27, 8)),
+      ];
+      expect(sortedByScheduleTime(items).map((e) => e.id), ['c', 'a', 'b']);
+    });
+
+    test('scheduledDayOf 只按提取出的开始时间取日期；时间待定为 null', () {
+      expect(
+          scheduledDayOf(
+              makeItem('x', start: DateTime(2026, 12, 1, 23, 30))),
+          DateTime(2026, 12, 1));
+      expect(scheduledDayOf(makeItem('y')), isNull);
+    });
+
+    test('「时间待定」不参与置顶', () {
+      final items = [
+        makeItem('no-time', created: DateTime(2026, 11, 27, 10)),
+        makeItem('tomorrow', start: day(1)),
+      ];
+      expect(pickPinned(items, now: now)?.id, 'tomorrow');
+    });
+
+    test('全部时间待定 → 不置顶', () {
+      expect(pickPinned([makeItem('a'), makeItem('b')], now: now), isNull);
+    });
+  });
+
   group('filterSchedules', () {
     final items = [
       makeItem('u-high', start: day(0), priority: SchedulePriority.high),
