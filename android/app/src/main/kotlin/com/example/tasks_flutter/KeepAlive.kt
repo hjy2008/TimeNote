@@ -189,11 +189,18 @@ object KeepAlive {
         start(app, fromForeground)
     }
 
-    /** 尝试拉起常驻服务（失败静默：后台启动限制 / ROM 拦截） */
+    /**
+     * 尝试拉起 / 刷新常驻服务（失败静默：后台启动限制 / ROM 拦截）。
+     *
+     * 2.14.1 起**不再因为 isRunning 为 true 就跳过**：常驻服务可能还活着，但常驻通知
+     * 被 ROM 清掉了（从最近任务划掉时笺、清理通知栏、系统重启通知栏等）——此时
+     * 只看「服务是否在跑」会误判成正常，用户进 App 时通知就一直不回来。
+     * 现在每次进前台 / 巡检都照常发一次 startForegroundService，服务收到 intent
+     * 会重新 startForeground，把常驻通知补回去；服务已经在跑时这只是幂等刷新。
+     */
     fun start(context: Context, fromForeground: Boolean) {
         val app = context.applicationContext
         if (!isEnabled(app) || !ListenerRebinder.hasNotificationAccess(app)) return
-        if (isRunning(app)) return
         val intent = Intent(app, KeepAliveService::class.java)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -201,7 +208,7 @@ object KeepAlive {
             } else {
                 app.startService(intent)
             }
-            Log.i(TAG, "已请求拉起后台常驻（前台调用=$fromForeground）")
+            Log.i(TAG, "已请求拉起 / 刷新后台常驻（前台调用=$fromForeground）")
         } catch (e: Throwable) {
             // ForegroundServiceStartNotAllowedException（Android 12+）等：不崩溃
             Log.w(TAG, "拉起后台常驻失败：${e.javaClass.simpleName}")

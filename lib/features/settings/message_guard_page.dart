@@ -555,7 +555,8 @@ class _MessageGuardPageState extends State<MessageGuardPage>
             _hintLine(context, '后台白名单',
                 '系统不会为了省电把时笺冻结，也让 Android 12+ 允许后台重新拉起常驻服务。'),
             _hintLine(context, '后台常驻',
-                '独立进程的一条静音常驻通知，最抗「清理后台」；划掉最近任务也不受影响。'),
+                '独立进程的静音常驻通知，最抗「清理后台」；划掉最近任务也不受影响，'
+                '通知被清掉后进 App 或巡检会自动补回。'),
             _hintLine(context, '划掉后台',
                 '「划掉最近任务」只关界面，常驻通知和通知监听继续跑；被「强行停止」后打开 App 即恢复。'),
             _hintLine(context, '自启动 / 关联启动',

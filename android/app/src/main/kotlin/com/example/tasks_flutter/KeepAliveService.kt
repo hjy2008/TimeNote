@@ -1,5 +1,6 @@
 package com.example.tasks_flutter
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -53,6 +55,9 @@ class KeepAliveService : Service() {
     private val watchdog = Handler(Looper.getMainLooper())
     private var lastRebindAt = 0L
 
+    /// 上次补正常驻通知的时间（60s 内最多补一次，避免反复 startForeground）
+    private var lastRepostAt = 0L
+
     private val tick = object : Runnable {
         override fun run() {
             val ctx = this@KeepAliveService
@@ -62,6 +67,8 @@ class KeepAliveService : Service() {
                 return
             }
             KeepAlive.writeServiceHeartbeat(ctx)
+            // 2.14.1：常驻通知被 ROM 清掉（清理通知栏 / 从最近任务划掉等）时自动补回
+            ensureNotificationVisible()
             if (KeepAlive.listenerStale(ctx)) {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastRebindAt > KeepAlive.rebindCooldownMs()) {
@@ -88,6 +95,7 @@ class KeepAliveService : Service() {
             // Android 14+ 的类型由 Manifest 的 foregroundServiceType 声明，
             // 这里不传 type 即可（传了反而要额外权限常量）。
             startForeground(NOTIFICATION_ID, buildNotification())
+            lastRepostAt = SystemClock.elapsedRealtime()
         } catch (e: Throwable) {
             Log.w(TAG, "后台常驻 startForeground 失败：${e.javaClass.simpleName}")
             stopSelf()
@@ -115,14 +123,16 @@ class KeepAliveService : Service() {
 
     /**
      * 从最近任务划掉时回调：本服务在独立进程，正常情况下不受影响；
-     * 万一 ROM 顺手想停掉它，这里补一次快速复活，尽量把常驻通知续上。
+     * 但有 ROM 会在划掉任务时把该 App 的常驻通知一起清掉（服务却还活着），
+     * 所以这里先**立刻重贴一次通知**，再补排复活兜底。
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (KeepAlive.isEnabled(this)) {
+            Log.i(TAG, "最近任务被划掉：重贴常驻通知 + 保持服务运行")
+            repostForeground()
             KeepAlive.scheduleAlarm(this)
             KeepAlive.scheduleJob(this)
             KeepAlive.scheduleQuickRevive(this, 5_000L)
-            Log.i(TAG, "最近任务被划掉：常驻服务保持运行，已排快速复活兜底")
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -143,6 +153,56 @@ class KeepAliveService : Service() {
     private fun startWatchdog() {
         watchdog.removeCallbacks(tick)
         watchdog.postDelayed(tick, KeepAlive.SERVICE_HEARTBEAT_MS)
+    }
+
+    // ── 常驻通知自愈（2.14.1）──
+
+    /**
+     * 常驻通知是否还在通知栏：
+     * - 用户把渠道设为「关闭」/ 系统没给通知权限时，重贴也没用，直接当正常跳过；
+     * - 否则用 [NotificationManager.getActiveNotifications] 查本 App 有没有我们的常驻通知
+     *   （API 23+ 只返回本 App 自己的通知，不需要额外权限）。
+     */
+    private fun isNotificationActive(): Boolean = try {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = nm.getNotificationChannel(CHANNEL_ID)
+            if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
+                return true
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
+        nm.activeNotifications.any { it.id == NOTIFICATION_ID }
+    } catch (_: Throwable) {
+        // 查询失败时不折腾，避免误判后反复重贴
+        true
+    }
+
+    /** 通知丢了就重新 startForeground 贴回去（60s 内最多一次） */
+    private fun ensureNotificationVisible() {
+        if (isNotificationActive()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRepostAt < 60_000L) return
+        lastRepostAt = now
+        Log.i(TAG, "常驻通知不见了（清通知栏 / ROM 清理），重新贴回前台通知")
+        repostForeground()
+    }
+
+    /** 重贴常驻通知：服务本来就是前台服务，再调一次 startForeground 只是刷新同一条通知 */
+    private fun repostForeground() {
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification())
+            lastRepostAt = SystemClock.elapsedRealtime()
+            KeepAlive.writeServiceHeartbeat(this)
+        } catch (e: Throwable) {
+            Log.w(TAG, "重新贴常驻通知失败：${e.javaClass.simpleName}")
+        }
     }
 
     // ── 通知 ──
@@ -190,6 +250,7 @@ class KeepAliveService : Service() {
             .setContentText("点按返回 App · 从最近任务划掉时笺也不会断")
             .setContentIntent(contentIntent)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setPriority(Notification.PRIORITY_MIN)
