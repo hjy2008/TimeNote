@@ -6,43 +6,34 @@ import android.content.Intent
 import android.util.Log
 
 /**
- * 15 分钟一次的保活巡检闹钟。
+ * 保活巡检广播（运行在 `:keepalive` 进程）。两个动作：
  *
- * 场景：App 彻底没在运行（进程被 ROM 清理 / 用户几个月没打开）。系统不会主动
- * 重连已经断掉的监听服务，所以只能靠自己排的闹钟把进程叫起来：
- * 1. 检查授权还在、监听却断了 → requestRebind（系统会重新绑定监听服务）；
- * 2. 常驻服务被清掉了 → 尝试重新拉起（Android 12+ 后台启动可能被系统拒绝，
- *    失败静默，等用户下次进 App 时 [KeepAlive.sync] 再拉）；
- * 3. 用户关掉了「后台常驻」→ 撤销闹钟，不再打扰。
+ * - [ACTION_TICK]：15 分钟一次的周期巡检（含重启 / 更新后补排的那次）；
+ * - [ACTION_REVIVE]：常驻服务刚被系统或 ROM 杀掉时排的单次「快速复活」，
+ *   15 秒后触发（[KeepAlive.scheduleQuickRevive]），尽量让常驻通知早点回来。
  *
- * 用 InexactRepeating（非精确、可被系统批量对齐），15 分钟一次，耗电可忽略。
+ * 场景：App 彻底没在运行（进程被 ROM 清理 / 用户很久没打开）。系统不会主动
+ * 重连已经断掉的监听服务，所以只能靠自己排的广播把 `:keepalive` 进程叫起来：
+ * 1. 检查授权还在、监听心跳过期 → requestRebind（系统会重新拉起主进程并绑定监听）；
+ * 2. 常驻服务被清掉了 → 尝试重新拉起（Android 12+ 后台启动可能被拒，
+ *    开了「后台白名单」后系统允许后台拉起前台服务，成功率更高）；
+ * 3. 用户关掉了「后台常驻」→ 撤销闹钟 / 任务，不再打扰。
+ *
+ * 用 InexactRepeating（非精确、可被系统批量对齐）+ WAKEUP，耗电可忽略。
  */
 class KeepAliveAlarmReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_TICK = "com.example.tasks_flutter.KEEP_ALIVE_TICK"
+        const val ACTION_REVIVE = "com.example.tasks_flutter.KEEP_ALIVE_REVIVE"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ACTION_TICK) return
-        val app = context.applicationContext
-
-        if (!KeepAlive.isEnabled(app)) {
-            Log.i("MessageGuard", "定时巡检：后台常驻已关闭，撤销闹钟")
-            KeepAlive.cancelAlarm(app)
-            return
+        when (intent.action) {
+            ACTION_TICK, ACTION_REVIVE -> {
+                Log.i("MessageGuard", "保活巡检：${intent.action}")
+                KeepAlive.ensureAlive(context.applicationContext)
+            }
         }
-        if (!ListenerRebinder.hasNotificationAccess(app)) {
-            // 授权被系统清掉了：重绑没有意义，等用户重新授权
-            return
-        }
-
-        if (!ListenerRebinder.isConnected()) {
-            Log.i("MessageGuard", "定时巡检：通知监听未连接，请求系统重绑")
-            ListenerRebinder.requestRebind(app)
-            ListenerRebinder.rebindWithRetry(app, attempts = 3, intervalMs = 2_500L)
-        }
-        // 常驻服务若已被系统清掉，趁机在后台尝试重新拉起（可能被系统限制，失败静默）
-        KeepAlive.start(app, fromForeground = false)
     }
 }

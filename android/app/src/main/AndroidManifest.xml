@@ -72,10 +72,19 @@
             </intent-filter>
         </receiver>
 
-        <!-- 15 分钟一次的后台保活巡检（进程被杀后的自愈入口） -->
+        <!-- 15 分钟一次的后台保活巡检 / 15 秒快速复活（进程被杀后的自愈入口）。
+             跟常驻服务同进程：广播能把 :keepalive 进程叫起来，不必启动笨重的主进程 -->
         <receiver
             android:name=".KeepAliveAlarmReceiver"
-            android:exported="false" />
+            android:exported="false"
+            android:process=":keepalive" />
+
+        <!-- JobScheduler 保活周期任务：和巡检闹钟互为备份，setPersisted 后重启自动恢复 -->
+        <service
+            android:name=".KeepAliveJobService"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:process=":keepalive" />
 
         <!-- 通知监听服务：用户需在系统设置里手动授予「通知使用权」 -->
         <service
@@ -88,10 +97,13 @@
             </intent-filter>
         </service>
 
-        <!-- 后台常驻前台服务（2.13.0 保活）：让进程保持前台优先级，监听不易被清理 -->
+        <!-- 后台常驻前台服务（2.13.0 保活）：
+             2.14.0 起放在独立进程 :keepalive，从最近任务划掉时笺只杀主界面进程，
+             常驻服务 / 常驻通知 / 监听巡检不受影响，这是「划掉后台通知就消失」的修复点 -->
         <service
             android:name=".KeepAliveService"
             android:exported="false"
+            android:process=":keepalive"
             android:foregroundServiceType="specialUse"
             android:stopWithTask="false">
             <property

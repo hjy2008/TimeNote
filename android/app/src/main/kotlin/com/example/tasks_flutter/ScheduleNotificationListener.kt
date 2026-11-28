@@ -43,6 +43,29 @@ class ScheduleNotificationListener : NotificationListenerService() {
 
         private val main = Handler(Looper.getMainLooper())
 
+        /// 监听连接期间周期性写「心跳文件」，供 :keepalive 独立进程判断监听是否掉线
+        private val heartbeatHandler = Handler(Looper.getMainLooper())
+        private var heartbeatTask: Runnable? = null
+
+        /// 连上后启动心跳（每 15s 一次）；进程被杀 / 解绑后心跳自然停更
+        private fun startHeartbeat(context: Context) {
+            stopHeartbeat()
+            val app = context.applicationContext
+            val task = object : Runnable {
+                override fun run() {
+                    KeepAlive.writeListenerHeartbeat(app)
+                    heartbeatHandler.postDelayed(this, KeepAlive.LISTENER_HEARTBEAT_MS)
+                }
+            }
+            heartbeatTask = task
+            heartbeatHandler.post(task)
+        }
+
+        private fun stopHeartbeat() {
+            heartbeatTask?.let { heartbeatHandler.removeCallbacks(it) }
+            heartbeatTask = null
+        }
+
         /// Flutter 侧挂上 / 摘掉 EventChannel；挂上时先补发积压通知
         fun attach(sink: EventChannel.EventSink?, context: Context) {
             eventSink = sink
@@ -86,6 +109,9 @@ class ScheduleNotificationListener : NotificationListenerService() {
         connected = true
         // 记下来「用户授权过」，App 更新后若授权被系统清掉可据此提醒
         ListenerRebinder.markGranted(this)
+        // 写心跳：:keepalive 进程的常驻服务靠它判断「主进程还活着、监听正常」
+        KeepAlive.writeListenerHeartbeat(this)
+        startHeartbeat(this)
         // 取消断开后的退避重试
         KeepAlive.onListenerConnected()
         // 监听已经连上：把常驻服务也对齐上（后台启动可能被系统拒绝，失败静默）
@@ -95,13 +121,18 @@ class ScheduleNotificationListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         connected = false
+        stopHeartbeat()
+        KeepAlive.clearListenerHeartbeat(this)
         // 授权还在但系统断开了监听：立刻 requestRebind，并按 1s→8s 退避重试直到连上。
-        // 进程若还活着，这一层最有效；进程被杀的情况交给 15 分钟一次的巡检闹钟。
+        // 进程若还活着，这一层最有效；进程被杀的情况交给 :keepalive 常驻服务的
+        // 心跳巡检（1 分钟内）和 15 分钟巡检闹钟。
         KeepAlive.onListenerDisconnected(this)
     }
 
     override fun onDestroy() {
         connected = false
+        stopHeartbeat()
+        KeepAlive.clearListenerHeartbeat(this)
         super.onDestroy()
     }
 

@@ -63,9 +63,9 @@ object MessageGuard {
         // 授权开着但监听没连上（App 更新后常见）：页面据此显示「未连接 / 重新连接」
         "listenerConnected" to ListenerRebinder.isConnected(),
         "batteryWhitelisted" to isIgnoringBatteryOptimizations(context),
-        // 后台常驻（前台服务保活）：是否开启 / 当前是否在跑
+        // 后台常驻（前台服务保活，运行在 :keepalive 独立进程）：是否开启 / 当前是否在跑
         "keepAliveEnabled" to KeepAlive.isEnabled(context),
-        "keepAliveRunning" to KeepAlive.isRunning(),
+        "keepAliveRunning" to KeepAlive.isRunning(context),
         "manufacturer" to Build.MANUFACTURER.orEmpty(),
         "brand" to Build.BRAND.orEmpty(),
         "sdkInt" to Build.VERSION.SDK_INT,

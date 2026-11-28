@@ -345,8 +345,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                       listenerLost
                           ? '通知使用权开着，但系统还没连上监听服务（App 更新后常见）；进消息保障中心会自动重连。'
                           : guard.allReady
-                              ? '自启动、关联启动、后台白名单都已开启，重启或清理后台后也不容易漏消息。'
-                              : '自启动 / 关联启动 / 后台白名单还没开全；手机清理后台后，时笺可能收不到通知。',
+                              ? '保活项都已就绪：从最近任务划掉时笺、重启手机后也能继续接收通知。'
+                              : '还有几项没开全；清理后台或重启手机后，时笺可能收不到通知。',
                       style: TextStyle(
                           fontSize: 12.5,
                           height: 1.5,

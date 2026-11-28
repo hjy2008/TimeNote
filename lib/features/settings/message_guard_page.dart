@@ -19,10 +19,11 @@ Color _toneColor(_Tone tone) => switch (tone) {
       _Tone.bad => _red,
     };
 
-/// 消息保障中心：通知使用权 / 后台白名单 / 自启动 / 关联启动
+/// 消息保障中心：通知使用权 / 后台白名单 / 自启动 / 关联启动 / 后台常驻
 ///
 /// 自启动与关联启动 Android 没有查询接口，卡片上的「我已开启」用于记录
-/// 用户的确认结果（SQLite 持久化）；通知使用权与后台白名单是实时查询的。
+/// 用户的确认结果（SQLite 持久化）；通知使用权与后台白名单是实时查询的，
+/// 后台常驻（独立进程前台服务）的开关与运行状态也是实时的。
 class MessageGuardPage extends StatefulWidget {
   final MessageGuardController? controller;
 
@@ -243,7 +244,7 @@ class _MessageGuardPageState extends State<MessageGuardPage>
           const SizedBox(height: 12),
           Text(
             allReady
-                ? '消息通道已畅通：重启手机或清理后台后，也能继续接收通知。'
+                ? '消息通道已畅通：从最近任务划掉时笺、重启手机后也能继续接收通知。'
                 : _c.notificationAccess && !_c.listenerConnected
                     ? '通知使用权已授权，但监听服务还没连上（App 更新后常见）。'
                         '已自动请求系统重连，稍等几秒刷新。'
@@ -315,16 +316,17 @@ class _MessageGuardPageState extends State<MessageGuardPage>
                 context, '加入白名单', () => _run(_c.requestBatteryWhitelist)),
       );
 
-  /// 后台常驻：App 自己的前台服务（常驻静音通知），把进程钉在前台优先级。
-  /// 这是 2.13.0 新增的保活手段——比自启动 / 关联启动更直接，且可精确开关。
+  /// 后台常驻：App 自己的前台服务（常驻静音通知），运行在 :keepalive 独立进程。
+  /// 2.14.0 的关键修复：从最近任务划掉时笺只杀主界面进程，常驻服务、常驻通知
+  /// 和通知监听巡检都不受影响——「划掉后台通知就消失」的问题不再出现。
   Widget _keepAliveTile(BuildContext context) {
     final enabled = _c.keepAliveEnabled;
     final running = _c.keepAliveRunning;
     final subtitle = enabled
         ? (running
-            ? '常驻一条静音通知，进程保持前台优先级，监听最不容易被系统清理'
-            : '已开启，但常驻服务还没跑起来；可能刚被 ROM 拦截，点「重新开启」再试')
-        : '关掉后不占通知栏，但后台更容易被系统清理、通知可能断掉';
+            ? '独立进程常驻一条静音通知：从最近任务划掉时笺，通知监听也不会断'
+            : '已开启，但常驻服务还没跑起来（刚被 ROM 清理 / 刚打开尚未生效）；点「重新开启」再试')
+        : '关掉后不占通知栏，但清理后台或系统回收后，通知监听可能断掉';
     return _tile(
       context,
       icon: running ? Icons.push_pin_rounded : Icons.push_pin_outlined,
@@ -338,6 +340,10 @@ class _MessageGuardPageState extends State<MessageGuardPage>
         () async {
           HapticFeedback.selectionClick();
           await _c.setKeepAliveEnabled(!enabled);
+          if (!enabled) {
+            // 原生是 startForegroundService 异步拉起服务：等它真正跑起来再刷新状态
+            await Future<void>.delayed(const Duration(milliseconds: 350));
+          }
           await _c.load();
         },
       ),
@@ -349,6 +355,7 @@ class _MessageGuardPageState extends State<MessageGuardPage>
               onTap: () async {
                 HapticFeedback.lightImpact();
                 await _c.setKeepAliveEnabled(true);
+                await Future<void>.delayed(const Duration(milliseconds: 350));
                 await _c.load();
               },
             )
@@ -362,7 +369,7 @@ class _MessageGuardPageState extends State<MessageGuardPage>
       context,
       icon: Icons.restart_alt_rounded,
       title: '自启动',
-      subtitle: '手机重启后自动恢复通知监听',
+      subtitle: '手机重启后自动恢复常驻服务和通知监听（需在系统里允许）',
       tone: confirmed ? _Tone.good : _Tone.warn,
       status: confirmed ? '已确认' : '待确认',
       action: _action(context, '去开启', () => _run(_c.openAutoStart)),
@@ -545,10 +552,14 @@ class _MessageGuardPageState extends State<MessageGuardPage>
             ),
             const SizedBox(height: 10),
             _hintLine(context, '通知使用权', '没有它，时笺读不到任何通知。'),
-            _hintLine(context, '后台白名单', '系统不会为了省电把时笺冻结。'),
+            _hintLine(context, '后台白名单',
+                '系统不会为了省电把时笺冻结，也让 Android 12+ 允许后台重新拉起常驻服务。'),
             _hintLine(context, '后台常驻',
-                '一条静音常驻通知把进程钉在前台优先级，最抗「清理后台」；不需要时可在上面关掉。'),
-            _hintLine(context, '自启动 / 关联启动', '重启或清理后台后，通知监听能自动恢复。'),
+                '独立进程的一条静音常驻通知，最抗「清理后台」；划掉最近任务也不受影响。'),
+            _hintLine(context, '划掉后台',
+                '「划掉最近任务」只关界面，常驻通知和通知监听继续跑；被「强行停止」后打开 App 即恢复。'),
+            _hintLine(context, '自启动 / 关联启动',
+                '重启手机或被清理后，靠开机广播、JobScheduler 和 15 分钟巡检自动恢复。'),
             _hintLine(context, 'App 更新后',
                 '进入 App 或本页时会自动请求系统重连；仍不行就把通知使用权关掉再打开。'),
             const SizedBox(height: 10),
