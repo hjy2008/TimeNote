@@ -72,6 +72,13 @@
             </intent-filter>
         </receiver>
 
+        <!-- 主进程修复入口（2.14.2）：:keepalive 进程发现监听心跳过期时发显式广播，
+             把主进程叫起来跑完整的自动重连状态机（解绑重绑 / 组件开关升级）。
+             显式广播不受 Android 8+ 后台广播限制，是「主进程被杀后还能升级修复」的关键 -->
+        <receiver
+            android:name=".ListenerRepairReceiver"
+            android:exported="false" />
+
         <!-- 15 分钟一次的后台保活巡检 / 15 秒快速复活（进程被杀后的自愈入口）。
              跟常驻服务同进程：广播能把 :keepalive 进程叫起来，不必启动笨重的主进程 -->
         <receiver

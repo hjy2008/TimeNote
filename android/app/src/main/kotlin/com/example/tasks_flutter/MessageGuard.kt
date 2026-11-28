@@ -36,7 +36,11 @@ object MessageGuard {
                 "getState" -> result.success(state(activity))
                 "openNotificationAccessSettings" ->
                     result.success(start(activity, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)))
-                "rebindListener" -> result.success(ListenerRebinder.healIfNeeded(activity, force = true))
+                // 2.14.2：不再只是 requestRebind，而是触发完整修复状态机
+                // （requestRebind → 解绑重绑 → 组件开关逐级升级）
+                "rebindListener" -> result.success(ListenerRepair.repairNow(activity))
+                // 监听诊断文本（用户可复制反馈；不含通知内容）
+                "listenerDiagnostics" -> result.success(ListenerRepair.diagnostics(activity))
                 "requestBatteryWhitelist" ->
                     result.success(requestBatteryWhitelist(activity))
                 "setKeepAliveEnabled" -> {
@@ -62,6 +66,9 @@ object MessageGuard {
         "notificationAccess" to hasNotificationAccess(context),
         // 授权开着但监听没连上（App 更新后常见）：页面据此显示「未连接 / 重新连接」
         "listenerConnected" to ListenerRebinder.isConnected(),
+        // 2.14.2 自动重连状态机：connected / rebinding / needsUser / idle
+        "listenerState" to ListenerRepair.state(context),
+        "listenerHealAttempts" to ListenerRepair.attempts(context),
         "batteryWhitelisted" to isIgnoringBatteryOptimizations(context),
         // 后台常驻（前台服务保活，运行在 :keepalive 独立进程）：是否开启 / 当前是否在跑
         "keepAliveEnabled" to KeepAlive.isEnabled(context),

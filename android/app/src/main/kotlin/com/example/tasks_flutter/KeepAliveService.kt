@@ -73,8 +73,8 @@ class KeepAliveService : Service() {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastRebindAt > KeepAlive.rebindCooldownMs()) {
                     lastRebindAt = now
-                    Log.i(TAG, "常驻巡检：监听心跳过期，请求系统重绑")
-                    ListenerRebinder.requestRebind(ctx)
+                    Log.i(TAG, "常驻巡检：监听心跳过期，唤醒主进程修复")
+                    KeepAlive.wakeListenerRepair(ctx)
                 }
             }
             watchdog.postDelayed(this, KeepAlive.SERVICE_HEARTBEAT_MS)
@@ -111,9 +111,9 @@ class KeepAliveService : Service() {
         KeepAlive.scheduleAlarm(this)
         KeepAlive.scheduleJob(this)
         KeepAlive.writeServiceHeartbeat(this)
-        // 服务被拉起时顺手自愈一次：监听心跳过期就请求系统重绑
+        // 服务被拉起时顺手自愈一次：监听心跳过期就唤醒主进程修复
         if (KeepAlive.listenerStale(this)) {
-            ListenerRebinder.requestRebind(this)
+            KeepAlive.wakeListenerRepair(this)
         }
         startWatchdog()
         return START_STICKY

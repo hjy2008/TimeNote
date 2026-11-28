@@ -9,8 +9,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import java.io.File
@@ -72,8 +70,6 @@ object KeepAlive {
     /// 监听重绑的最小间隔（常驻服务巡检用，避免频繁打扰系统）
     private const val REBIND_COOLDOWN_MS = 45_000L
 
-    private val main = Handler(Looper.getMainLooper())
-
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
@@ -128,6 +124,10 @@ object KeepAlive {
     /** 主进程的通知监听是否「过期」：进程被杀或系统解绑都会让心跳停更 */
     fun listenerStale(context: Context): Boolean =
         heartbeatAge(context, FILE_LISTENER_HB) > LISTENER_STALE_MS
+
+    /** 监听心跳距今多久（诊断页展示用；无心跳返回 Long.MAX_VALUE） */
+    fun listenerHeartbeatAgeMs(context: Context): Long =
+        heartbeatAge(context, FILE_LISTENER_HB)
 
     fun rebindCooldownMs(): Long = REBIND_COOLDOWN_MS
 
@@ -226,58 +226,38 @@ object KeepAlive {
         cancelJob(app)
     }
 
-    // ── 断开即时重绑（主进程还活着时最有效的一层）──
+    // ── 跨进程修复唤醒（2.14.2）──
 
-    private var retryTask: Runnable? = null
-    private var retryCount = 0
-
-    /** 监听服务被系统解绑：立刻 requestRebind，并按退避持续重试直到连上 */
-    fun onListenerDisconnected(context: Context) {
-        if (retryTask != null) return
+    /**
+     * 唤醒主进程做「完整修复」。
+     *
+     * 本对象在 `:keepalive` 进程里被调用时，看不到主进程的 `connected` 状态，
+     * 也没法在主进程做组件开关 / 解绑重绑。所以这里发一条**显式广播**给主进程的
+     * [ListenerRepairReceiver]（显式广播不受 Android 8+ 后台广播限制，能拉起主进程），
+     * 由主进程的 [ListenerRepair] 状态机继续按失败时长升级修复。
+     * 广播送不到（App 被强行停止 / ROM 拦截）时再直接 requestRebind 兜底。
+     */
+    fun wakeListenerRepair(context: Context) {
         val app = context.applicationContext
-        retryCount = 0
-        val task = object : Runnable {
-            override fun run() {
-                // 已连上 / 授权没了 → 停止重试
-                if (ListenerRebinder.isConnected() ||
-                    !ListenerRebinder.hasNotificationAccess(app)
-                ) {
-                    retryTask = null
-                    return
-                }
-                if (retryCount >= 8) {
-                    Log.i(TAG, "断开重绑已尝试 8 次，交由常驻巡检继续")
-                    retryTask = null
-                    return
-                }
-                retryCount++
-                ListenerRebinder.requestRebind(app)
-                val delay = when (retryCount) {
-                    1 -> 1_000L
-                    2 -> 2_000L
-                    3 -> 4_000L
-                    else -> 8_000L
-                }
-                main.postDelayed(this, delay)
+        try {
+            val intent = Intent(app, ListenerRepairReceiver::class.java).apply {
+                action = ListenerRepairReceiver.ACTION_REPAIR
+                addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             }
+            app.sendBroadcast(intent)
+            Log.i(TAG, "已唤醒主进程修复通知监听")
+        } catch (e: Throwable) {
+            Log.w(TAG, "唤醒主进程修复失败：${e.javaClass.simpleName}")
         }
-        retryTask = task
-        Log.i(TAG, "通知监听断开：开始自动重绑")
-        main.post(task)
-    }
-
-    /** 监听重新连上：取消退避重试 */
-    fun onListenerConnected() {
-        retryTask?.let { main.removeCallbacks(it) }
-        retryTask = null
-        retryCount = 0
+        // 兜底：显式广播在极少数 ROM / App 停止状态下会被丢弃，直接请求一次重绑
+        ListenerRebinder.requestRebind(app)
     }
 
     // ── 巡检 / 快速复活（进程被杀后能自愈的几层）──
 
     /**
      * 保活巡检的统一入口：闹钟 / JobScheduler / 开机 / 更新 / 服务复活都走这里。
-     * 顺序：对齐开关 → 补排闹钟和任务 → 监听心跳过期就重绑 → 尽量拉回常驻服务。
+     * 顺序：对齐开关 → 补排闹钟和任务 → 监听心跳过期就唤醒主进程修复 → 尽量拉回常驻服务。
      */
     fun ensureAlive(context: Context) {
         val app = context.applicationContext
@@ -291,9 +271,8 @@ object KeepAlive {
         scheduleJob(app)
         if (!ListenerRebinder.hasNotificationAccess(app)) return
         if (listenerStale(app)) {
-            Log.i(TAG, "保活巡检：通知监听心跳过期，请求系统重绑")
-            ListenerRebinder.requestRebind(app)
-            ListenerRebinder.rebindWithRetry(app, attempts = 2, intervalMs = 2_000L)
+            Log.i(TAG, "保活巡检：通知监听心跳过期，唤醒主进程修复")
+            wakeListenerRepair(app)
         }
         // 常驻服务若已被清理，趁机尝试重新拉起（Android 12+ 后台可能被拒，失败静默）
         start(app, fromForeground = false)

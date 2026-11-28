@@ -19,8 +19,9 @@ import '../../data/local/app_database.dart';
 /// 所以本地记录「用户已确认」；后台白名单与通知使用权是实时查询的。
 ///
 /// 另外：通知使用权「授权还在但系统没重绑」（App 更新后常见，表现为收不到通知）
-/// 时，[rebindListener] 会让原生层 requestRebind 自动重连，不需要用户去系统设置
-/// 把开关关掉再打开。
+/// 时，原生 [ListenerRepair] 状态机会自动逐级修复：先 requestRebind，失败再
+/// 解绑重绑，仍失败就开关监听组件强制系统重绑；页面通过 [rebindListener] 手动
+/// 触发同一套修复，不需要用户去系统设置把开关关掉再打开。
 class MessageGuardController extends ChangeNotifier {
   MessageGuardController({
     MethodChannel? channel,
@@ -60,8 +61,18 @@ class MessageGuardController extends ChangeNotifier {
   /// 系统是否真的把通知监听服务连上了。
   ///
   /// App 更新后可能「授权还在，但系统没重绑」——这时通知一条都收不到，
-  /// 需要 requestRebind 让系统重新绑定（见原生 ListenerRebinder）。
+  /// 原生侧会自动逐级修复（requestRebind → 解绑重绑 → 组件开关，见 ListenerRepair）。
   bool listenerConnected = false;
+
+  /// 原生自动重连状态机的状态：
+  /// - `connected`：已连接
+  /// - `rebinding`：正在自动重连（会按失败时长逐级升级修复手段）
+  /// - `needsUser`：自动重连长时间失败，需要用户去系统设置把「通知使用权」关掉再打开一次
+  /// - `idle`：还没授权
+  String listenerState = 'idle';
+
+  /// 自动重连已尝试次数（诊断信息，页面展示 / 复制反馈用）
+  int listenerHealAttempts = 0;
 
   /// 通知使用权是否真正生效：已授权 + 监听服务已连接
   bool get notificationReady => notificationAccess && listenerConnected;
@@ -107,6 +118,10 @@ class MessageGuardController extends ChangeNotifier {
       channelAvailable = true;
       notificationAccess = state['notificationAccess'] == true;
       listenerConnected = state['listenerConnected'] == true;
+      listenerState = (state['listenerState'] as String?) ??
+          (listenerConnected ? 'connected' : 'idle');
+      listenerHealAttempts =
+          (state['listenerHealAttempts'] as num?)?.toInt() ?? 0;
       batteryWhitelisted = state['batteryWhitelisted'] == true;
       keepAliveEnabled = state['keepAliveEnabled'] == true;
       keepAliveRunning = state['keepAliveRunning'] == true;
@@ -166,9 +181,11 @@ class MessageGuardController extends ChangeNotifier {
 
   Future<bool> openAppDetails() => _open('openAppDetailsSettings');
 
-  /// 已授权但监听未连接时，请求系统重新绑定通知监听服务。
+  /// 已授权但监听未连接时，触发原生完整修复。
   ///
-  /// 返回是否真的发起了重绑（未授权 / 已连接 / 刚试过 会返回 false）。
+  /// 原生 2.14.2 起不再只是 `requestRebind`，而是按失败时长逐级升级：
+  /// requestRebind → 解绑重绑 → 开关监听组件，并会持续自动重试，直到连上为止。
+  /// 返回是否真的发起了修复（未授权 / 已连接 会返回 false）。
   Future<bool> rebindListener() async {
     try {
       return await _channel.invokeMethod<bool>('rebindListener') ?? false;
@@ -177,6 +194,19 @@ class MessageGuardController extends ChangeNotifier {
       return false;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// 监听诊断文本（状态 / 失败次数 / 组件状态 / 最近事件），不含通知内容。
+  /// 自动重连仍失败时，复制给开发者排查用。
+  Future<String?> listenerDiagnostics() async {
+    try {
+      return await _channel.invokeMethod<String>('listenerDiagnostics');
+    } on MissingPluginException {
+      channelAvailable = false;
+      return null;
+    } catch (_) {
+      return null;
     }
   }
 

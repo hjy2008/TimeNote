@@ -95,6 +95,24 @@ class _MessageGuardPageState extends State<MessageGuardPage>
     await action();
   }
 
+  /// 复制原生「监听诊断」文本：自动重连仍失败时，用户可以直接粘贴反馈
+  Future<void> _copyDiagnostics() async {
+    HapticFeedback.selectionClick();
+    final text = await _c.listenerDiagnostics();
+    if (!mounted) return;
+    if (text == null || text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('暂时拿不到诊断信息，请稍后重试')),
+      );
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('监听诊断已复制，可粘贴反馈')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return GlassBackground(
@@ -246,8 +264,11 @@ class _MessageGuardPageState extends State<MessageGuardPage>
             allReady
                 ? '消息通道已畅通：从最近任务划掉时笺、重启手机后也能继续接收通知。'
                 : _c.notificationAccess && !_c.listenerConnected
-                    ? '通知使用权已授权，但监听服务还没连上（App 更新后常见）。'
-                        '已自动请求系统重连，稍等几秒刷新。'
+                    ? (_c.listenerState == 'needsUser'
+                        ? '通知使用权已授权，但系统一直拒绝自动重绑。点「重新连接」再试一次，'
+                            '或到系统设置把「通知使用权」关掉再打开（一般一次就恢复）。'
+                        : '通知使用权已授权，但监听服务还没连上（App 更新后常见）。'
+                            '已自动重连 ${_c.listenerHealAttempts} 次，正在等待系统响应。')
                     : '还有 $missing 项没开。后台被冻结或手机重启后，时笺可能收不到通知。',
             style: TextStyle(
                 fontSize: 12.5, height: 1.5, color: context.fg(0.6)),
@@ -268,7 +289,9 @@ class _MessageGuardPageState extends State<MessageGuardPage>
         ? '读取其他 App 的通知内容，时笺的核心权限'
         : ready
             ? '读取其他 App 的通知内容，时笺的核心权限'
-            : '已授权，但系统还没把监听服务连上（App 更新后常见）';
+            : _c.listenerState == 'needsUser'
+                ? '已授权，但系统一直拒绝自动重绑；手动关开一次通知使用权通常能恢复'
+                : '已授权，但系统还没把监听服务连上（App 更新后常见），正在自动重连';
     final Widget action;
     if (!access) {
       action = _action(context, '去授权', () => _run(_c.openNotificationAccess));
@@ -293,11 +316,23 @@ class _MessageGuardPageState extends State<MessageGuardPage>
       status: status,
       action: action,
       extra: access && !ready
-          ? _link(
-              context,
-              key: const ValueKey('guard-notification-settings'),
-              label: '去系统设置',
-              onTap: () => _run(_c.openNotificationAccess),
+          ? Wrap(
+              spacing: 14,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _link(
+                  context,
+                  key: const ValueKey('guard-notification-settings'),
+                  label: '去系统设置',
+                  onTap: () => _run(_c.openNotificationAccess),
+                ),
+                _link(
+                  context,
+                  key: const ValueKey('guard-listener-diag'),
+                  label: '复制诊断',
+                  onTap: _copyDiagnostics,
+                ),
+              ],
             )
           : null,
     );

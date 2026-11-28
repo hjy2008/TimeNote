@@ -4,6 +4,7 @@ import android.app.Notification
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import io.flutter.plugin.common.EventChannel
@@ -98,6 +99,9 @@ class ScheduleNotificationListener : NotificationListenerService() {
         }
     }
 
+    /// 收到通知时顺带刷新监听心跳的节流（真实活性证明，比定时心跳更准）
+    private var lastPostedHeartbeatAt = 0L
+
     override fun onCreate() {
         super.onCreate()
         // 画面没打开、但系统把监听服务绑起来时也启动守护（进程活着就一直巡检）
@@ -112,8 +116,8 @@ class ScheduleNotificationListener : NotificationListenerService() {
         // 写心跳：:keepalive 进程的常驻服务靠它判断「主进程还活着、监听正常」
         KeepAlive.writeListenerHeartbeat(this)
         startHeartbeat(this)
-        // 取消断开后的退避重试
-        KeepAlive.onListenerConnected()
+        // 通知重连状态机：已连上，结束自动重连并恢复常规巡检
+        ListenerRepair.onConnected()
         // 监听已经连上：把常驻服务也对齐上（后台启动可能被系统拒绝，失败静默）
         KeepAlive.sync(this, fromForeground = false)
     }
@@ -123,10 +127,10 @@ class ScheduleNotificationListener : NotificationListenerService() {
         connected = false
         stopHeartbeat()
         KeepAlive.clearListenerHeartbeat(this)
-        // 授权还在但系统断开了监听：立刻 requestRebind，并按 1s→8s 退避重试直到连上。
-        // 进程若还活着，这一层最有效；进程被杀的情况交给 :keepalive 常驻服务的
-        // 心跳巡检（1 分钟内）和 15 分钟巡检闹钟。
-        KeepAlive.onListenerDisconnected(this)
+        // 授权还在但系统断开了监听：交给 ListenerRepair 状态机（requestRebind →
+        // 解绑重绑 → 组件开关逐级升级）。主进程被杀的情况由 :keepalive 常驻服务
+        // 发显式广播唤醒主进程继续修复（ListenerRepairReceiver）。
+        ListenerRepair.onDisconnected(this, "系统解绑")
     }
 
     override fun onDestroy() {
@@ -137,6 +141,12 @@ class ScheduleNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        // 能收到通知本身就是「监听活着」的最准证明：顺手刷新心跳（10s 节流）
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPostedHeartbeatAt > 10_000L) {
+            lastPostedHeartbeatAt = now
+            KeepAlive.writeListenerHeartbeat(this)
+        }
         val n = sbn.notification ?: return
         // 自己 / 常驻前台通知 / 分组摘要：都不是日程来源
         if (sbn.packageName == packageName) return

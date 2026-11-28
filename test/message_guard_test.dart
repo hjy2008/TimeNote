@@ -9,12 +9,19 @@ class _MockNative {
   bool notificationAccess = true;
   bool listenerConnected = true;
 
+  /// 原生自动重连状态机状态（null = 按 listenerConnected 推断）
+  String? listenerState;
+
+  /// 自动重连已尝试次数（诊断展示用）
+  int healAttempts = 0;
+
   /// rebindListener 是否能把监听「连上」（false 用于模拟 ROM 不响应重绑）
   bool rebindConnects = true;
   bool batteryWhitelisted = false;
   bool keepAliveEnabled = true;
   bool keepAliveRunning = true;
   String manufacturer = 'Xiaomi';
+  String diagnostics = '时笺 · 通知监听诊断\n监听状态：rebinding';
   final List<String> calls = <String>[];
 
   Future<Object?> handle(MethodCall call) async {
@@ -23,6 +30,9 @@ class _MockNative {
       return <String, Object?>{
         'notificationAccess': notificationAccess,
         'listenerConnected': listenerConnected,
+        'listenerState':
+            listenerState ?? (listenerConnected ? 'connected' : 'rebinding'),
+        'listenerHealAttempts': healAttempts,
         'batteryWhitelisted': batteryWhitelisted,
         'keepAliveEnabled': keepAliveEnabled,
         'keepAliveRunning': keepAliveRunning,
@@ -33,6 +43,7 @@ class _MockNative {
       if (rebindConnects) listenerConnected = true;
       return true;
     }
+    if (call.method == 'listenerDiagnostics') return diagnostics;
     if (call.method == 'setKeepAliveEnabled') {
       keepAliveEnabled = call.arguments == true;
       keepAliveRunning = keepAliveEnabled;
@@ -285,7 +296,7 @@ void main() {
 
     expect(find.text('未连接'), findsOneWidget);
     expect(find.text('重新连接'), findsOneWidget);
-    expect(find.textContaining('已自动请求系统重连'), findsOneWidget);
+    expect(find.textContaining('正在等待系统响应'), findsOneWidget);
 
     // 用户在系统里放行（或 ROM 第二次响应）后手动重试
     native.rebindConnects = true;
@@ -295,5 +306,47 @@ void main() {
     expect(find.text('已开启'), findsOneWidget);
     expect(find.text('监听服务已连接'), findsOneWidget);
     expect(find.text('未连接'), findsNothing);
+  });
+
+  test('load：解析自动重连状态与尝试次数（2.14.2 状态机）', () async {
+    installMock();
+    native.listenerConnected = false;
+    native.rebindConnects = false;
+    native.listenerState = 'rebinding';
+    native.healAttempts = 5;
+    final c = _controller(native, <String, String>{});
+    await c.load();
+
+    expect(c.listenerState, 'rebinding');
+    expect(c.listenerHealAttempts, 5);
+    expect(c.notificationReady, isFalse);
+  });
+
+  test('listenerDiagnostics 返回原生诊断文本（不含通知内容）', () async {
+    installMock();
+    final c = _controller(native, <String, String>{});
+    await c.load();
+    native.calls.clear();
+
+    final text = await c.listenerDiagnostics();
+    expect(text, contains('通知监听诊断'));
+    expect(native.calls, <String>['listenerDiagnostics']);
+  });
+
+  testWidgets('自动重连持续失败：提示手动处理并提供「复制诊断」入口', (tester) async {
+    installMock();
+    native.listenerConnected = false;
+    native.rebindConnects = false;
+    native.listenerState = 'needsUser';
+    native.healAttempts = 9;
+    final c = _controller(native, <String, String>{});
+    await pumpGuard(tester, c);
+
+    expect(find.textContaining('系统一直拒绝自动重绑'), findsWidgets);
+    expect(find.text('复制诊断'), findsOneWidget);
+
+    await tester.tap(find.text('复制诊断'));
+    await tester.pumpAndSettle();
+    expect(native.calls, contains('listenerDiagnostics'));
   });
 }

@@ -10,8 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
@@ -41,15 +39,9 @@ object ListenerRebinder {
     /// 本工程自己的状态记忆（和通知队列分开，避免互相覆盖）
     private const val PREF = "tasks_listener_state"
     private const val KEY_WAS_GRANTED = "was_granted"
-    private const val KEY_LAST_REBIND = "last_rebind_at"
-
-    /// 同一进程 30s 内最多主动重绑一次，避免 onResume 频繁调用
-    private const val COOLDOWN_MS = 30_000L
 
     private const val REMINDER_ID = 9101
     private const val CHANNEL_ID = "message_guard"
-
-    private val main = Handler(Looper.getMainLooper())
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
@@ -92,26 +84,23 @@ object ListenerRebinder {
     }
 
     /**
-     * 已授权但监听没连上时请求系统重绑。
+     * 已授权但监听没连上时触发自动修复。
+     *
+     * 2.14.2 起真正的重连由 [ListenerRepair] 状态机负责（requestRebind →
+     * 解绑重绑 → 组件开关逐级升级），这里只做入口转交。
      *
      * @param force true 时忽略冷却（用户手动点「重新连接」）
-     * @return 本次是否真的发起了重绑（未授权 / 已连接 / 冷却中 返回 false）
+     * @return 本次是否真的发起了修复（未授权 / 已连接 / 冷却中 返回 false）
      */
     fun healIfNeeded(context: Context, force: Boolean = false): Boolean {
         if (!hasNotificationAccess(context)) return false
         markGranted(context)
-        if (isConnected()) return false
-        val p = prefs(context)
-        val now = System.currentTimeMillis()
-        if (!force && now - p.getLong(KEY_LAST_REBIND, 0L) < COOLDOWN_MS) return false
-        p.edit().putLong(KEY_LAST_REBIND, now).apply()
-        rebindWithRetry(context)
-        return true
+        return ListenerRepair.request(context, force = force, reason = "resume")
     }
 
     /**
-     * 立刻 requestRebind，之后每隔 [intervalMs] 再检查一次，共请求 [attempts] 次；
-     * 一旦 [isConnected] 变 true 就提前结束并回调 [onDone]（在主线程序）。
+     * 兼容旧调用点：立刻触发一次完整修复（升级流程由 [ListenerRepair] 继续）。
+     * [attempts] / [intervalMs] 保留只为不破坏调用方，实际节奏由状态机控制。
      */
     fun rebindWithRetry(
         context: Context,
@@ -119,25 +108,8 @@ object ListenerRebinder {
         intervalMs: Long = 1_800L,
         onDone: (() -> Unit)? = null
     ) {
-        val app = context.applicationContext
-        var remaining = attempts.coerceAtLeast(1)
-        val task = object : Runnable {
-            override fun run() {
-                // 连上了 / 授权没了 → 不用再试
-                if (isConnected() || !hasNotificationAccess(app)) {
-                    onDone?.invoke()
-                    return
-                }
-                if (remaining <= 0) {
-                    onDone?.invoke()
-                    return
-                }
-                remaining--
-                requestRebind(app)
-                main.postDelayed(this, intervalMs)
-            }
-        }
-        main.post(task)
+        ListenerRepair.request(context.applicationContext, force = true, reason = "rebind")
+        onDone?.invoke()
     }
 
     /** 单次请求系统重新绑定（不改变授权；未授权时系统会忽略） */
