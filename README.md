@@ -3,7 +3,7 @@
 > 读取手机通知 → 本地零样本模型判断「是不是日程」→ **判定即用大模型提取结构化信息** → 卡片式界面呈现。
 > 全流程低功耗：最耗电的大模型只在「确实是日程」时被调用，本地判定单条仅约 6ms。
 
-> **当前版本：2.12.0**（`2.12.0+19`）。
+> **当前版本：2.13.0**（`2.13.0+20`）。
 > **版本规则**：每新增一个功能，次版本号（第二位）+1（如 2.1.0 → 2.2.0）；每修复一个 bug，修订号（第三位）+1（如 2.1.0 → 2.1.1）；同时有功能与修复时按功能走次版本号；`+` 后的构建号每次发版 +1。
 
 <p align="center">
@@ -26,9 +26,11 @@
 4. **Tier3 立即提取**：**一旦判定为日程，立刻**调用大模型抽取「标题 / 时间 / 地点 / 说明」并落库（不是延迟批处理）。优先级不由模型判断：识别出的日程一律默认「一般（蓝）」，由用户手动调整。
 5. **卡片式界面**：半透明卡片 + 细描边 + 轻投影，深浅色自适应，平滑过渡动画。
 6. **应用内自动更新**：**每次启动**都静默检查 GitHub Release（经 `gh-proxy.org` 镜像加速、无开关、不限次数），发现新版本弹窗提示；下载完校验签名 → 引导「安装未知应用」授权 → 直接拉起系统安装器，不用再去网页手动下 APK。
-7. **通知反馈**：日程添加成功、大模型提取失败都会发系统通知——成功的那条可直接在通知上设优先级；失败的那条写明来源 / 内容 / 原因，点按回 App 看日志或手动补录。通知的状态栏小图标与 App 图标同一视觉家族（便签 + 表盘），通知内还会显示新版彩色 App 图标。
+7. **通知反馈**：日程添加成功、大模型提取失败都会发系统通知——成功的那条可直接在通知上设优先级，或点「删除」把错识别的日程移进回收站；失败的那条写明来源 / 内容 / 原因，点按回 App 看日志或手动补录。通知的状态栏小图标与 App 图标同一视觉家族（便签 + 表盘），通知内还会显示新版彩色 App 图标。
 8. **回收站**：在主页删掉的日程先进回收站（软删除，不丢数据）——主页左下角按钮进入，**左右滑动都能恢复**，**长按按住**（红色进度条走满）才永久删除。恢复 / 永久删除后列表与计数即时刷新，**不弹底部提示条**。
 9. **意见反馈**：设置 → 关于里的「意见反馈」点按直接跳到邮件 App 的写邮件界面（收件人 / 标题已填好）。
+10. **首次使用指引（2.13.0）**：第一次打开自动进入 4 页引导——时笺怎么把通知变成日程 → 打开通知使用权 → 后台保活（常驻 / 白名单 / 自启动）→ 日常手势。可随时跳过；看过后记录到 SQLite 不再打扰，设置 → 关于 → 使用指引可重看。
+11. **通知监听保活（2.13.0）**：新增「后台常驻」前台服务——常驻一条静音通知把进程钉在前台优先级，再配合「断开即时重绑 → 15 分钟定时巡检 → 开机 / 更新自愈」三层兜底，后台不再「用着用着就收不到通知」。消息保障页可开关，默认开启。
 
 ---
 
@@ -105,6 +107,7 @@ tasks-flutter/
 │   │   └── notifications/
 │   │       └── schedule_notifier.dart       # ★成功添加日程通知（含优先级按钮）
 │   └── features/
+│       ├── onboarding/guide_page.dart       # ★首次使用指引（4 页引导）
 │       ├── home/home_page.dart              # 时间线主页（错峰入场动画）
 │       ├── home/schedule_order.dart         # ★置顶选择 + 完成/优先级过滤（纯函数）
 │       ├── home/widgets/schedule_card.dart  # 日程卡片
@@ -119,14 +122,20 @@ tasks-flutter/
 │           ├── llm_channels_page.dart       # 渠道列表
 │           └── llm_channel_page.dart        # ★「添加渠道」表单（复刻参考图）
 ├── android/app/src/main/
-│   ├── AndroidManifest.xml                  # 通知服务声明 + 电池白名单权限
+│   ├── AndroidManifest.xml                  # 通知服务 / 后台常驻服务 / 保活闹钟 / 开机自愈声明
 │   └── kotlin/com/example/tasks_flutter/
-│       ├── MainActivity.kt                  # 通道注册 / 启动守护 / 前台恢复时重绑通知监听
-│       ├── MessageGuard.kt                  # ★自启动/关联启动/电池优化跳转 + 监听连接状态
+│       ├── MainActivity.kt                  # 通道注册 / 启动守护 / 前台恢复时重绑 + 拉起常驻服务
+│       ├── MessageGuard.kt                  # ★自启动/关联启动/电池优化跳转 + 监听连接状态 + 后台常驻开关
 │       ├── ListenerRebinder.kt              # ★requestRebind 自愈 + 授权丢失提醒
 │       ├── ListenerWatchdog.kt              # ★运行期守护：巡检监听状态，断开就重连直到成功
-│       ├── PackageReplacedReceiver.kt       # ★App 更新后自动重绑通知监听
-│       └── ScheduleNotificationListener.kt  # 通知监听服务（上报连接状态）
+│       ├── KeepAlive.kt                     # ★保活总控：常驻服务开关 / 断开重试 / 定时闹钟
+│       ├── KeepAliveService.kt              # ★后台常驻前台服务（静音常驻通知）
+│       ├── KeepAliveAlarmReceiver.kt        # ★15 分钟巡检：进程被杀后的自愈入口
+│       ├── BootReceiver.kt                  # ★开机后恢复巡检闹钟 + 请求重绑
+│       ├── PackageReplacedReceiver.kt       # ★App 更新后自动重绑通知监听 + 恢复常驻
+│       ├── ScheduleActionReceiver.kt        # ★通知按钮（改优先级 / 删除）回调
+│       ├── PendingScheduleActionStore.kt    # ★通知按钮动作队列（App 没运行也能补上）
+│       └── ScheduleNotificationListener.kt  # 通知监听服务（上报连接状态 / 断开自动重绑）
 ├── assets/models/
 │   ├── structbert_zeroshot.onnx             # 33.5MB 端侧模型
 │   └── vocab.txt                            # 词表
@@ -143,8 +152,9 @@ tasks-flutter/
 │   ├── press_scale_test.dart               # ★按压回弹：常态 1.0 / 按住 1.3 / 松手回 1.0
 │   ├── hold_to_clear_pill_test.dart        # ★长按清空胶囊：走满才执行 / 中途松手取消
 │   ├── pinned_animation_test.dart           # ★置顶切换动画回归
-│   ├── schedule_notifier_test.dart          # ★成功添加日程通知 / 优先级按钮
-│   ├── message_guard_test.dart              # ★消息保障状态 / 系统跳转 / 确认持久化
+│   ├── onboarding_guide_test.dart           # ★首次使用指引：4 页翻页 / 跳过 / 重看
+│   ├── schedule_notifier_test.dart          # ★成功添加日程通知 / 优先级按钮 / 删除动作
+│   ├── message_guard_test.dart              # ★消息保障状态 / 系统跳转 / 后台常驻开关
 │   ├── home_notification_status_test.dart   # ★日程页通知状态条 三态 / 点按刷新 / 自动重连
 │   └── support/test_fakes.dart              # 测试假仓库 / 测试窗口工具
 └── tools/
@@ -191,9 +201,11 @@ tasks-flutter/
 ## 6. UI 与动画
 
 - **卡片质感（GlassCard）**：半透明填充（深浅色自适应）+ 细描边 + 轻投影；无模糊、无折射、无着色器，渲染开销极低。
+- **首次使用指引（2.13.0）**：第一次打开 App 先进入 4 页引导——① 时笺怎么把通知变成日程；② 必做：打开通知使用权（带「去打开」按钮，直达系统页）；③ 建议：后台常驻 / 后台白名单 / 自启动；④ 日常手势（右滑完成、左滑删除、长按菜单、左下回收站、右下手动输入）。可「跳过」；看过后写入 SQLite（`onboarding_done`），之后启动直接进主页；设置 → 关于 → 使用指引可随时重看（从设置打开时按钮变「关闭 / 完成」）。
+- **通知监听保活（2.13.0）**：Android 的 `NotificationListenerService` 只是「被系统绑定」，进程一旦被 ROM 省电策略 / 内存回收杀掉，监听就断，而且没有代码能立刻重连——这就是「用着用着收不到通知」的根因。2.13.0 加了三层：① **后台常驻前台服务**（`KeepAliveService`，`specialUse` 类型 + IMPORTANCE_MIN 静音通知，把进程钉在前台优先级，用户可在消息保障页关闭）；② **断开即时重绑**（`onListenerDisconnected` → `requestRebind`，1s→2s→4s→8s 退避最多 8 次）；③ **15 分钟 InexactRepeating 闹钟巡检**（进程已被杀时由广播拉起进程再重绑；开机 / App 更新后由 `BootReceiver` / `PackageReplacedReceiver` 重新排期）。任何一步被 ROM 拦截都静默降级，不崩溃。
 - **背景**：纯静态——深浅色渐变 + 极淡点阵 + 暗角，零动画、零离屏捕获，空闲时 GPU 负载为 0。
 - **长按菜单（GlassMenu）**：干净卡片菜单，图标 + 文案 + 分隔线；长按弹出瞬间给一次实体震动（`HapticFeedback.mediumImpact`），弹出动画 140ms `easeOutCubic` 快弹（前快后缓，起始 0.90 缩放 + 10px 位移）；支持「松手保留 / 松手消失」两种模式（设置页可切换）。
-- **消息保障（后台保活）**：设置 →「消息保障」集中管理 4 个开关——通知使用权（实时查）、后台白名单（实时查，没加入时一键弹「忽略电池优化」系统确认框）、自启动 / 关联启动（Android 没有查询接口，按厂商拉起安全中心 / 手机管家对应页面，跳转失败回退应用详情，返回后点「我已开启」记录确认）。顶部显示「消息保障 x/4」进度，进页面 / 从系统设置返回自动刷新；通知监听断开时，**进 App、进本页、以及 App 运行期间**都会自动请求系统重连（2.7.0 起运行期每 15s 巡检，断开后按退避持续重试直到成功）；全部开启后重启手机、清理后台也不容易漏通知。
+- **消息保障（后台保活）**：设置 →「消息保障」集中管理 5 个开关——通知使用权（实时查）、后台常驻（2.13.0：App 自己的前台服务，默认开，关闭后立即停止并撤掉静音通知）、后台白名单（实时查，没加入时一键弹「忽略电池优化」系统确认框）、自启动 / 关联启动（Android 没有查询接口，按厂商拉起安全中心 / 手机管家对应页面，跳转失败回退应用详情，返回后点「我已开启」记录确认）。顶部显示「消息保障 x/5」进度，进页面 / 从系统设置返回自动刷新；通知监听断开时，**进 App、进本页、以及 App 运行期间**都会自动请求系统重连（2.7.0 起运行期每 15s 巡检，断开后按退避持续重试直到成功；2.13.0 增加常驻服务 + 15 分钟定时巡检）；全部开启后重启手机、清理后台也不容易漏通知。vivo / iQOO 额外提示「设置 → 电池 → 后台耗电管理 → 允许后台高耗电」。
 - **首页通知状态条**：日程主页标题下方常驻一个小条，实时显示通知服务状态——「通知使用权未开启」（红）/「通知监听未连接」（黄：权限开着但系统没把监听服务绑上）/「通知监听已连接」（绿）。**点按小条即刷新**：重新查询系统状态；已授权但未连接时还会自动请求系统重绑，等待约 1.2s 后再查一次，连上变绿、失败保留「未连接」可再点重试。刷新中显示「正在刷新通知状态…」、刷新图标持续旋转并防连点；从系统设置返回（App 恢复前台）也会自动重查。首帧还没拿到系统状态时显示「正在检查通知状态…」，不会先闪一下「未授权」。
 - **最近置顶**：「最近」只从**未完成**的日程里选距今天最近的一条（同距离未来优先于过去；仍相同则按**接收到消息的时间先后**，先收到的优先）。把置顶那条标记完成后自动顺延给下一条最近的，取消完成又会回到置顶；完成 / 取消完成即时生效。
 - **置顶切换动画**：置顶换人时新旧卡片交叉过渡——新卡片从上方轻落 + 淡入放大，旧卡片淡出收缩（`AnimatedSwitcher` 360ms）；卡片高度不同用 `AnimatedSize` 平滑过渡；「最近」图标做一次放大脉冲、文字闪一下蓝色微光，提醒「置顶换人了」。动画只在置顶真的变化时触发（标记非置顶日程不会触发），封装在 `home/widgets/pinned_section.dart`，新增 `pinned_animation_test.dart` 回归测试。
@@ -201,7 +213,7 @@ tasks-flutter/
 - **列表滑动操作（SwipeActions）**：右滑露出绿色「标记完成 / 取消完成」条、过阈值松手切换（触觉反馈 + 卡片弹性回弹）；左滑露出红色「删除」条、过阈值松手滑出淡出 + 高度收缩补位后删除。拖动 1:1 跟手、超过条宽带阻尼、未过阈值回弹、快速轻甩可触发；点击已展开的行先归位；操作条只画在卡片让出的空隙里，避免半透明卡片透出底色。两侧动作可在 **设置 → 滑动操作** 整体对调（右滑完成 / 左滑完成），SQLite 持久化、即时生效。
 - **AI 输入面板生长动画**：点击右下角新建按钮，输入面板从按钮的矩形**长出**——裁剪区域从按钮矩形插值生长到整个面板（圆角同步放大），内容淡入 + 轻微放大，关闭时反向收回按钮。
 - **分析按钮状态动画**：面板「分析并添加」提交后，右下角按钮原地转圈（加载）；分析成功变绿色对勾（弹性放大落定），失败变红色叹号（放大 + 左右轻抖），1.6s 后恢复新建图标。结果只通过按钮 + 震动反馈，不弹底部提示条。
-- **成功添加日程通知**：日程成功落库后发一条系统通知——标题固定「成功添加日程」，正文列出该日程的**标题 / 时间 / 地点**（展开可见完整三行），下面带「紧急 / 中等 / 一般」三个按钮，一点就改优先级。点按钮**不会拉起 App**：优先级先写进原生队列，App 运行中立即生效、没运行则下次启动补上；Android 13+ 首次发送会自动申请通知权限，授予后把刚才那条补发出去。
+- **成功添加日程通知**：日程成功落库后发一条系统通知——标题固定「成功添加日程」，正文列出该日程的**标题 / 时间 / 地点**（展开可见完整三行），下面带「紧急 / 中等 / 一般」三个优先级按钮 + **「删除」按钮（2.13.0）**——点删除就把这条错识别 / 不想要的日程移进回收站（可恢复，和 App 内左滑删除同语义）。点按钮**不会拉起 App**：动作先写进原生队列，App 运行中立即生效、没运行则下次启动补上；Android 13+ 首次发送会自动申请通知权限，授予后把刚才那条补发出去。
 - **日程提取失败通知（2.10.0）**：通知被本地模型判定为日程、但大模型没提取出结构化信息（未配置渠道 / 请求失败 / 模型认为不是日程）时，发一条「日程提取失败」通知——正文是「来源：内容」，展开能看到**来源 / 内容 / 原因**，点按回到 App 查看日志或把内容手动粘贴重新分析。原因文案来自 `ScheduleExtractor.lastError`，不再只记一句「渠道未配置或请求失败」。
 - **通知图标与权限（2.10.0）**：状态栏小图标从旧日历图形换成与 App 图标同族的品牌剪影（便签卡 + 表盘指针，`assets/branding/notification_icon.svg` → `drawable-*/ic_stat_schedule.png`），通知内大图标直接用新版彩色 App 图标；**设置 → 通知权限** 新增「发送通知」卡片，显示是否已授权并可一键申请（Android 13+ 的 `POST_NOTIFICATIONS`，授权结果会实时刷新）。
 - **通知提示音 + 图标修复 + 测试通知（2.10.1）**：通知渠道改用 `schedule_added_v2` / `schedule_extract_failed_v2`（`IMPORTANCE_HIGH` + 显式默认提示音 + 震动 + 呼吸灯），旧的 `schedule_added` 渠道在启动时删除——Android 渠道创建后声音/级别不可改，只能换新渠道，保证升级后**能听到提示音**；通知大图标改为从应用信息取 Drawable 再画 Bitmap（原来 `BitmapFactory.decodeResource(R.mipmap.ic_launcher)` 在 Android 8+ 解不出自适应图标位图），通知里能看到蓝紫渐变新图标；**设置 → 通知权限** 新增「发送测试通知」按钮，一点即可核对图标 / 提示音 / 权限。
@@ -237,10 +249,15 @@ flutter pub get
 - `android/app/src/main/kotlin/com/example/tasks_flutter/ListenerWatchdog.kt`
 - `android/app/src/main/kotlin/com/example/tasks_flutter/PackageReplacedReceiver.kt`
 - `android/app/src/main/kotlin/com/example/tasks_flutter/ScheduleNotificationListener.kt`
-- `android/app/src/main/kotlin/com/example/tasks_flutter/PriorityActionReceiver.kt`
-- `android/app/src/main/kotlin/com/example/tasks_flutter/PendingPriorityStore.kt`
+- `android/app/src/main/kotlin/com/example/tasks_flutter/ScheduleActionReceiver.kt`（通知按钮：改优先级 / 删除）
+- `android/app/src/main/kotlin/com/example/tasks_flutter/PendingScheduleActionStore.kt`（通知按钮动作队列）
+- `android/app/src/main/kotlin/com/example/tasks_flutter/KeepAlive.kt`（保活总控：常驻开关 / 断开重试 / 定时闹钟）
+- `android/app/src/main/kotlin/com/example/tasks_flutter/KeepAliveService.kt`（后台常驻前台服务）
+- `android/app/src/main/kotlin/com/example/tasks_flutter/KeepAliveAlarmReceiver.kt`（15 分钟巡检）
+- `android/app/src/main/kotlin/com/example/tasks_flutter/BootReceiver.kt`（开机恢复巡检）
 - `android/app/src/main/kotlin/com/example/tasks_flutter/ApkInstaller.kt`（自动更新：安装权限查询 / 去授权 / APK 签名校验 / 拉起系统安装器）
-- `android/app/src/main/AndroidManifest.xml`（合并 `<service ...NotificationListenerService>`、`REQUEST_INSTALL_PACKAGES` 权限、`MY_PACKAGE_REPLACED` receiver 与 FileProvider 声明）
+- `android/app/src/main/AndroidManifest.xml`（合并 `<service ...NotificationListenerService>`、`<service ...KeepAliveService>`、`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `RECEIVE_BOOT_COMPLETED` / `REQUEST_INSTALL_PACKAGES` 权限、`MY_PACKAGE_REPLACED` / `BOOT_COMPLETED` receiver、保活巡检 alarm receiver 与 FileProvider 声明）
+- `android/app/src/main/res/drawable/ic_action_delete.xml`（通知「删除」按钮图标）
 - `android/app/src/main/res/xml/file_paths.xml`（FileProvider 路径：`cache-path update/`，系统安装器据此读取缓存里的 APK）
 - `android/app/src/main/res/`：`mipmap-*` 各密度图标、`mipmap-anydpi-v26/ic_launcher.xml`（自适应图标）、
   `drawable/ic_launcher_background.xml`（渐变底）；`drawable-*dpi/ic_stat_schedule.png`（通知状态栏小图标剪影）
@@ -252,7 +269,8 @@ flutter pub get
 flutter run --dart-define=LLM_API_KEY=            # 不注入也行，先在 App 内「添加渠道」配置
 ```
 
-首次启动后：进入系统「设置 → 通知 → 通知使用权」为本 App 授权（或点设置页「去授权」），
+首次启动会先看到 4 页「使用指引」（可跳过），跟着第 2 页的「去打开通知使用权」授权即可。
+授权路径：系统「设置 → 通知 → 通知使用权」为本 App 打开（或点设置页「去授权」），
 再在 App 设置里添加一个大模型渠道，即可开始识别通知。
 首次成功添加日程时会请求「通知」权限（Android 13+），用于「成功添加日程」提醒与优先级按钮。
 建议再到 **设置 → 消息保障** 把「自启动 / 关联启动 / 后台白名单」打开（尤其小米、华为等会清理后台的机型）：
@@ -274,7 +292,7 @@ python tools/verify_onnx.py        # 独立验证
 
 ```bash
 flutter analyze          # 要求 error 数为 0（info/warning 不阻塞）
-flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 / 消息保障 / 通知状态条 / 自动更新 / 提取失败原因 / 更新弹窗 / 弹窗动画 / 主题过渡 / 大模型状态条 / 回收站 / 关于页链接行 / 按压回弹 / 长按清空 共 110 例
+flutter test             # 分词器 / 手势 / 浮层 / 长按菜单 / 手动输入 / 置顶 / 优先级 / 置顶动画 / 通知 (含删除) / 消息保障 (含后台常驻) / 通知状态条 / 自动更新 / 提取失败原因 / 更新弹窗 / 弹窗动画 / 主题过渡 / 大模型状态条 / 回收站 / 关于页链接行 / 按压回弹 / 长按清空 / 首次使用指引 共 118 例
 ```
 
 > Termux 上 Flutter 引擎缓存缺 `libvk_swiftshader.so` 时 `flutter test` 起不来（headless 测试专用，不影响 APK 打包），
@@ -358,6 +376,14 @@ git push github master:main
 ---
 
 ## 8.5 更新日志（近期 git 变更）
+
+- **首次使用指引 + 通知监听保活 + 通知「删除」按钮（2.13.0）**：
+  - **首次使用指引**：新增 `lib/features/onboarding/guide_page.dart`，第一次打开 App 进入 4 页引导（通知变日程 / 打开通知使用权 / 后台保活 / 日常手势），底部圆点 + 「下一步」，最后一页「开始使用」；右上角「跳过」。看完 / 跳过写入 SQLite（`onboarding_done`，`AppSettings.onboardingDone`），之后启动直接进主页；`app.dart` 用 `_RootGate` 按该标记在引导与主页间切换（360ms 淡入淡出）。设置 → 关于新增「使用指引」入口可随时重看（从设置打开时按钮为「关闭 / 完成」，看完 `Navigator.pop`）。
+  - **通知监听保活（重点）**：定位到后台掉线的根因是「`NotificationListenerService` 进程被杀 → 监听解绑」，而原来只有 App 运行期的巡检能重连，进程一死就完全没人管。2.13.0 补三层：① `KeepAliveService` 后台常驻前台服务（`specialUse` 类型 + `IMPORTANCE_MIN` 静音通知，进程钉在前台优先级，`START_STICKY`）；② `ScheduleNotificationListener.onListenerDisconnected` 立即 `requestRebind` 并按 1s→2s→4s→8s 退避最多 8 次；③ `KeepAlive` 15 分钟 `InexactRepeating` 闹钟 → `KeepAliveAlarmReceiver`（进程被杀后由广播拉起再重绑），`BootReceiver` / `PackageReplacedReceiver` 负责开机 / 更新后重新排期。消息保障页新增「后台常驻」开关（默认开，可一键关闭并撤掉通知），进度变成 x/5；vivo / iQOO 增加「后台耗电管理 → 允许后台高耗电」提示。
+  - **通知「删除」按钮**：`showScheduleAdded` 的通知从 3 个优先级按钮扩到 4 个（紧急 / 中等 / 一般 / 删除，`ic_action_delete` 白色垃圾桶矢量图标）；`PriorityActionReceiver` / `PendingPriorityStore` 重构为 `ScheduleActionReceiver` / `PendingScheduleActionStore`（动作队列支持 `{type: priority}` 与 `{type: delete}`，删除为终态会清掉同日程旧动作，兼容 2.12 旧队列格式）；Dart 侧 `ScheduleNotifier` 新增 `onDelete` 回调，`applyPending` 按 type 分发，`main()` 绑定 `scheduleRepo.remove`（进回收站可恢复）。MethodChannel 方法 `consumePendingPriorityActions` → `consumePendingScheduleActions`、原生回调 `onPriorityAction` → `onScheduleAction`（Dart 兼容旧名）。
+  - 测试：新增 `onboarding_guide_test.dart`（首屏 / 逐页翻到最后一页 / 跳过 / 消息保障入口 / 设置重看文案 5 例）；`message_guard_test.dart` 补后台常驻开关与服务未运行提示 2 例并更新 x/5 计数；`schedule_notifier_test.dart` 补通知「删除」动作 1 例、改用新队列方法；共 110 → **118 例**。
+  - 原生新增：`KeepAlive.kt` / `KeepAliveService.kt` / `KeepAliveAlarmReceiver.kt` / `BootReceiver.kt` / `ScheduleActionReceiver.kt` / `PendingScheduleActionStore.kt`、`res/drawable/ic_action_delete.xml`；Manifest 增加 `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `RECEIVE_BOOT_COMPLETED` 权限与常驻服务 / 开机 / 巡检 receiver。
+  - 升级：2.12.0 → 2.13.0 同签名可覆盖安装；第一次打开会看到使用指引（老用户升级后也会看到一次，属预期）。
 
 - **回收站：长按按压放大 + 一键清空（2.12.0）**：
   - **长按卡片轻微放大**：按住回收站卡片（长按删除单条）时，卡片在 180ms 内放大到 1.04 倍（`easeOutBack` 略微过冲后落定），松手弹性回到原大小；`Transform.scale` 只做绘制级缩放，不影响 Dismissible 滑动 / 列表布局。
