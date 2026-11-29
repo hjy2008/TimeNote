@@ -22,6 +22,7 @@ import 'log_page.dart';
 import 'message_guard_page.dart';
 import 'tag_settings_page.dart';
 import 'update_dialog.dart';
+import '../onboarding/privacy_policy_page.dart';
 import 'widgets/about_link_row.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -982,6 +983,18 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                   value: AppConstants.feedbackEmail,
                   icon: Icons.mail_outline_rounded,
                   onTap: _sendFeedback,
+                ),
+                // 隐私政策：首次启动会强制展示，这里可随时重看
+                AboutLinkRow(
+                  label: '隐私政策',
+                  value: '数据怎么处理',
+                  icon: Icons.privacy_tip_rounded,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.of(context).push(GlassPageRoute(
+                      page: const PrivacyPolicyPage(firstRun: false),
+                    ));
+                  },
                 ),
                 // 使用指引：首次启动会自动展示，这里可随时重看
                 AboutLinkRow(

@@ -31,6 +31,10 @@ class AppSettings extends ChangeNotifier {
   /// 可随时在 设置 → 关于 → 使用指引 里重看）
   bool onboardingDone = false;
 
+  /// 是否已同意「隐私政策」：首次启动先展示隐私政策，同意后才进 App；
+  /// 可随时在 设置 → 关于 → 隐私政策 里重看
+  bool privacyAccepted = false;
+
   /// 日程标签（默认：紧急 / 中等 / 一般），设置 →「标签」可增删改
   List<AppTag> tags = TagCatalog.defaults;
 
@@ -61,6 +65,9 @@ class AppSettings extends ChangeNotifier {
     final onboarded =
         await AppDatabase.instance.getSetting('onboarding_done');
     onboardingDone = onboarded == '1';
+    final privacy =
+        await AppDatabase.instance.getSetting('privacy_accepted');
+    privacyAccepted = privacy == '1';
     // 标签：解析失败 / 首次启动都用默认三档；默认标签被删时回落到第一个
     final rawTags = await AppDatabase.instance.getSetting('tags_json');
     tags = TagCatalog.parse(rawTags);
@@ -163,6 +170,14 @@ class AppSettings extends ChangeNotifier {
         .setSetting('onboarding_done', value ? '1' : '0');
   }
 
+  /// 同意隐私政策：记录到本地并立即进入 App（之后启动不再弹）
+  Future<void> acceptPrivacy() async {
+    if (privacyAccepted) return;
+    privacyAccepted = true;
+    notifyListeners();
+    unawaited(_save('privacy_accepted', '1'));
+  }
+
   Future<void> setSwipeSwap(bool value) async {
     if (swipeSwap == value) return;
     swipeSwap = value;
@@ -193,6 +208,7 @@ class AppSettings extends ChangeNotifier {
     swipeSwap = false;
     skippedUpdateVersion = null;
     onboardingDone = false;
+    privacyAccepted = false;
     tags = TagCatalog.defaults;
     defaultTagId = TagCatalog.defaultTagId;
     defaultFilter = 'all';

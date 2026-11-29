@@ -7,6 +7,7 @@ import 'data/repositories/channel_repository.dart';
 import 'data/repositories/schedule_repository.dart';
 import 'features/home/home_page.dart';
 import 'features/onboarding/guide_page.dart';
+import 'features/onboarding/privacy_policy_page.dart';
 import 'features/settings/message_guard_page.dart';
 import 'features/settings/update_prompt_host.dart';
 import 'services/background/notification_pipeline.dart';
@@ -72,7 +73,13 @@ class _RootGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final done = AppSettings.instance.onboardingDone;
+    final settings = AppSettings.instance;
+    // 首次启动（含升级上来的旧用户）先展示隐私政策：
+    // 「同意并继续」才进入使用指引 / 主页，「不同意」直接退出。
+    if (!settings.privacyAccepted) {
+      return const PrivacyPolicyPage(key: ValueKey('privacy'));
+    }
+    final done = settings.onboardingDone;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 360),
       switchInCurve: Curves.easeOutCubic,
