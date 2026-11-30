@@ -248,4 +248,73 @@ void main() {
         source: '短信', title: '明天下午三点开会');
     expect(requestCount, 1);
   });
+
+  test('通知上的标签按钮 = 设置里的标签（顺序 / 名称 / id 同步）', () async {
+    // 设置里把「紧急」拖到最后（中等 / 一般 / 紧急），再把中等改名「重要」
+    final settings = AppSettings.instance;
+    await settings.reorderTags(0, 3);
+    await settings.updateTag(settings.tags.first.copyWith(name: '重要'));
+
+    Map? args;
+    mockHandler = (call) async {
+      args = call.arguments as Map?;
+      return true;
+    };
+    await ScheduleNotifier.instance.notifyAdded(_item());
+
+    final buttons = (args?['tagButtons'] as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    expect(buttons.length, 3);
+    expect(buttons.map((b) => b['id']).toList(),
+        [TagCatalog.mediumId, TagCatalog.normalId, TagCatalog.urgentId]);
+    expect(buttons.map((b) => b['name']).toList(), ['重要', '一般', '紧急']);
+    // 旧版原生兼容字段：文案顺序一致
+    expect(args?['tagLabels'], ['重要', '一般', '紧急']);
+  });
+
+  test('标签多于 3 个时通知只带前 3 个（Android 通知按钮上限）', () async {
+    final settings = AppSettings.instance;
+    await settings.addTag(const AppTag(
+        id: 'tag_work', name: '工作', color: 0xFF00C853, icon: 'work'));
+    await settings.addTag(const AppTag(
+        id: 'tag_life', name: '生活', color: 0xFFFF9500, icon: 'label'));
+
+    Map? args;
+    mockHandler = (call) async {
+      args = call.arguments as Map?;
+      return true;
+    };
+    await ScheduleNotifier.instance.notifyAdded(_item());
+
+    final buttons = args?['tagButtons'] as List;
+    expect(buttons.length, 3);
+    expect((buttons.first as Map)['id'], TagCatalog.urgentId);
+  });
+
+  test('applyPending 优先按 tag_id 应用，标签被删时回落默认标签', () async {
+    final settings = AppSettings.instance;
+    await settings.addTag(const AppTag(
+        id: 'tag_work', name: '工作', color: 0xFF00C853, icon: 'work'));
+    final applied = <String, String>{};
+    ScheduleNotifier.instance.attach(
+      onSetTag: (id, tagId) async => applied[id] = tagId,
+    );
+    mockHandler = (call) async {
+      if (call.method == 'consumePendingScheduleActions') {
+        return <Map<Object?, Object?>>[
+          // 新版原生：直接回传用户标签 id（priority 只作旧版兼容）
+          {'type': 'priority', 'id': 'a', 'tag_id': 'tag_work', 'priority': 2},
+          // 标签已被删除：回落到默认标签，不会变成无名标签
+          {'type': 'priority', 'id': 'b', 'tag_id': 'tag_gone', 'priority': 0},
+        ];
+      }
+      return null;
+    };
+
+    await ScheduleNotifier.instance.applyPending();
+
+    expect(applied['a'], 'tag_work');
+    expect(applied['b'], TagCatalog.normalId);
+  });
 }

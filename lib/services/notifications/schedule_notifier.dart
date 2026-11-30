@@ -4,13 +4,14 @@ import '../../core/app_settings.dart';
 import '../../core/tags/app_tag.dart';
 import '../../data/models/schedule_item.dart';
 
-/// 「成功添加日程」系统通知（含默认三档标签的快捷按钮 + 删除）。
+/// 「成功添加日程」系统通知（含用户标签的快捷按钮 + 删除）。
 ///
 /// 原生侧（MainActivity）负责发通知：标题固定「成功添加日程」，正文列
-/// 标题 / 时间 / 地点；点按钮不会拉起 App，而是把动作写进原生队列
-/// [PendingScheduleActionStore]：改标签 `{type: priority, id, priority}`（旧字段名
-/// 保留，priority 数值按 0/1/2 映射到默认标签 normal/medium/urgent）、
-/// 删除 `{type: delete, id}`。
+/// 标题 / 时间 / 地点；按钮取「设置 → 标签」里的标签（按用户排序取前 3 个，
+/// 改名 / 增删 / 排序都会同步）。点按钮不会拉起 App，而是把动作写进原生队列
+/// [PendingScheduleActionStore]：改标签 `{type: priority, id, tag_id}`
+/// （旧字段名 priority 保留：旧版原生只回传 priority 数值 0/1/2，按默认标签
+/// normal/medium/urgent 映射）、删除 `{type: delete, id}`。
 ///
 /// Dart 侧两条路径消费这个队列：
 /// 1. App 正在运行：原生发广播 → MainActivity 回调 `onScheduleAction` → 这里立刻
@@ -117,13 +118,17 @@ class ScheduleNotifier {
 
   /// 调原生发通知，返回是否真的发出（null = 通道不可用）
   Future<bool?> _post(ScheduleItem item) async {
+    final tagButtons = _tagButtons();
     return _channel.invokeMethod<bool>('showScheduleAdded', {
       'id': item.id,
       'title': item.title,
       'time': item.timeLabel,
       'location': item.location ?? '',
-      // 通知上三个快捷按钮的文案跟随用户改过的默认标签名（原生侧只负责显示）
-      'tagLabels': _tagButtonLabels(),
+      // 通知上的快捷按钮 = 用户在「设置 → 标签」里的标签（按用户排序取前 3 个），
+      // 原生侧只负责显示与回传 id，改标签 / 改名 / 删除 / 排序都会同步。
+      'tagButtons': tagButtons,
+      // 兼容旧版原生实现：只有文案时按默认三档顺序展示
+      'tagLabels': [for (final b in tagButtons) b['name']],
     });
   }
 
@@ -139,13 +144,12 @@ class ScheduleNotifier {
     }
   }
 
-  /// 通知按钮文案：优先使用用户改过名的默认三档标签
-  static List<String> _tagButtonLabels() {
-    final s = AppSettings.instance;
+  /// 通知按钮：按用户设置里的标签顺序取前 3 个（Android 通知最多显示 3 个按钮）。
+  /// 返回 [{id, name}]，原生按顺序展示、点选后把 id 回传。
+  static List<Map<String, String>> _tagButtons() {
+    final tags = AppSettings.instance.tags;
     return [
-      s.tagById(TagCatalog.urgentId)?.name ?? '紧急',
-      s.tagById(TagCatalog.mediumId)?.name ?? '中等',
-      s.tagById(TagCatalog.normalId)?.name ?? '一般',
+      for (final t in tags.take(3)) {'id': t.id, 'name': t.name},
     ];
   }
 
@@ -167,7 +171,7 @@ class ScheduleNotifier {
         if (type == 'delete') {
           if (onDelete != null) await onDelete(id);
         } else {
-          final tagId = _tagIdForAction(entry['priority']);
+          final tagId = _tagIdForAction(entry);
           if (onSetTag == null || tagId == null) continue;
           await onSetTag(id, tagId);
         }
@@ -179,14 +183,22 @@ class ScheduleNotifier {
     }
   }
 
-  /// 原生 index（2.14 及更早的 low=0 / medium=1 / high=2）→ 标签 id。
+  /// 队列里的动作 → 标签 id。
   ///
-  /// 标签被用户删掉时改落到默认标签，通知上的旧按钮也不会把日程变成无名标签。
-  static String? _tagIdForAction(Object? value) {
-    final i = (value as num?)?.toInt();
+  /// 新版原生回传用户标签的 `tag_id`（改名 / 自定义标签 / 排序都靠它）；
+  /// 旧版原生只有 index（2.14 及更早的 low=0 / medium=1 / high=2），按默认三档
+  /// 映射。标签被用户删掉时改落到默认标签，旧通知上的按钮也不会把日程变成
+  /// 无名标签。
+  static String? _tagIdForAction(Map<Object?, Object?> entry) {
+    final settings = AppSettings.instance;
+    final raw = entry['tag_id'];
+    if (raw is String && raw.isNotEmpty) {
+      if (settings.tagById(raw) != null) return raw;
+      return settings.defaultTag?.id;
+    }
+    final i = (entry['priority'] as num?)?.toInt();
     if (i == null || i < 0 || i > 2) return null;
     final mapped = TagCatalog.legacyTagIdForPriority(i);
-    final settings = AppSettings.instance;
     if (settings.tagById(mapped) != null) return mapped;
     return settings.defaultTag?.id;
   }

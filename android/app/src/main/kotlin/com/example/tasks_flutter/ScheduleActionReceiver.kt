@@ -6,7 +6,7 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * 「成功添加日程」通知上的四个按钮（紧急 / 中等 / 一般 / 删除）。
+ * 「成功添加日程」通知上的按钮：用户标签（最多 3 个，点按即改标签）+ 删除。
  *
  * 不拉起 App：先把动作写进 [PendingScheduleActionStore] 队列，收起这条通知，
  * 再给本进程发一个广播——App 正在运行时 MainActivity 立刻让 Dart 消费队列并刷新列表；
@@ -25,15 +25,17 @@ class ScheduleActionReceiver : BroadcastReceiver() {
 
         const val EXTRA_ID = "schedule_id"
         const val EXTRA_PRIORITY = "schedule_priority"
+        const val EXTRA_TAG_ID = "schedule_tag_id"
         const val EXTRA_NOTIF_ID = "notification_id"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(EXTRA_ID) ?: return
         when (intent.action) {
-            ACTION_SET_PRIORITY -> PendingScheduleActionStore.enqueuePriority(
+            ACTION_SET_PRIORITY -> PendingScheduleActionStore.enqueueTag(
                 context,
                 id,
+                intent.getStringExtra(EXTRA_TAG_ID),
                 intent.getIntExtra(EXTRA_PRIORITY, 0)
             )
             ACTION_DELETE -> PendingScheduleActionStore.enqueueDelete(context, id)

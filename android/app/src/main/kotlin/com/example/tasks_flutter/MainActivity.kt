@@ -360,7 +360,7 @@ class MainActivity : FlutterActivity() {
 
     /**
      * 标题固定为「成功添加日程」，正文列出该日程的标题 / 时间 / 地点，
-     * 并带三个默认标签的快捷按钮（文案由 Dart 侧按用户改过的标签名传入）
+     * 并带用户标签的快捷按钮（标签 id / 文案都由 Dart 侧按设置传入，最多 3 个）
      * +「删除」按钮。返回是否真的发出（无通知权限时返回 false，Dart 侧会去申请权限）。
      */
     private fun showScheduleAdded(args: Map<*, *>): Boolean {
@@ -369,12 +369,26 @@ class MainActivity : FlutterActivity() {
         val title = args["title"] as? String ?: ""
         val time = args["time"] as? String ?: "时间待定"
         val location = args["location"] as? String ?: ""
-        // 三个快捷按钮的文案：Dart 侧按用户改过的默认标签名传入；缺省回落默认名
-        val tagLabels = (args["tagLabels"] as? List<*>)?.mapNotNull { it as? String }
-            .orEmpty()
-        val urgentLabel = tagLabels.getOrNull(0)?.ifBlank { "紧急" } ?: "紧急"
-        val mediumLabel = tagLabels.getOrNull(1)?.ifBlank { "中等" } ?: "中等"
-        val normalLabel = tagLabels.getOrNull(2)?.ifBlank { "一般" } ?: "一般"
+        // 快捷按钮：Dart 侧按用户「设置 → 标签」的顺序传入 [{id, name}]，最多 3 个
+        // （Android 通知最多显示 3 个按钮）；改名 / 增删 / 排序都会同步到这里。
+        val tagButtons = (args["tagButtons"] as? List<*>)?.mapNotNull { raw ->
+            val m = raw as? Map<*, *> ?: return@mapNotNull null
+            val tagId = (m["id"] as? String).orEmpty()
+            if (tagId.isEmpty()) return@mapNotNull null
+            val label = (m["name"] as? String).orEmpty().ifBlank { "标签" }
+            tagId to label
+        }.orEmpty()
+        // 兼容旧版 Dart（只传文案 tagLabels）：按默认三档顺序展示
+        val fallbackLabels =
+            (args["tagLabels"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+        val defaultTagIds = listOf("urgent", "medium", "normal")
+        val defaultTagNames = listOf("紧急", "中等", "一般")
+        val buttons = tagButtons.ifEmpty {
+            defaultTagIds.mapIndexed { i, tagId ->
+                tagId to (fallbackLabels.getOrNull(i)?.ifBlank { defaultTagNames[i] }
+                    ?: defaultTagNames[i])
+            }
+        }
 
         val collapsed = buildString {
             append(title)
@@ -414,11 +428,14 @@ class MainActivity : FlutterActivity() {
             .setAutoCancel(true)
             .setShowWhen(true)
             .setCategory(Notification.CATEGORY_STATUS)
-            .addAction(priorityAction(id, notifId, SchedulePriorityIndex.HIGH, urgentLabel))
-            .addAction(priorityAction(id, notifId, SchedulePriorityIndex.MEDIUM, mediumLabel))
-            .addAction(priorityAction(id, notifId, SchedulePriorityIndex.LOW, normalLabel))
-            // 第四个按钮：识别错了就直接删掉（进回收站，可恢复）
-            .addAction(deleteAction(id, notifId))
+            .apply {
+                // 最多 3 个标签快捷按钮（数量少于 3 个时只显示现有标签）
+                buttons.take(3).forEachIndexed { index, (tagId, label) ->
+                    addAction(tagAction(id, notifId, index, tagId, label))
+                }
+                // 最后一个按钮：识别错了就直接删掉（进回收站，可恢复）
+                addAction(deleteAction(id, notifId))
+            }
 
         return try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -549,20 +566,25 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun priorityAction(
+    /**
+     * 通知上的标签快捷按钮：点按后把该日程改成 [tagId]（id 由 Dart 侧按用户
+     * 标签传入，改名 / 自定义标签 / 排序都不用改原生代码）。
+     */
+    private fun tagAction(
         scheduleId: String,
         notifId: Int,
-        priority: Int,
+        index: Int,
+        tagId: String,
         label: String
     ): Notification.Action {
         val intent = Intent(this, ScheduleActionReceiver::class.java).apply {
             action = ScheduleActionReceiver.ACTION_SET_PRIORITY
             putExtra(ScheduleActionReceiver.EXTRA_ID, scheduleId)
-            putExtra(ScheduleActionReceiver.EXTRA_PRIORITY, priority)
+            putExtra(ScheduleActionReceiver.EXTRA_TAG_ID, tagId)
             putExtra(ScheduleActionReceiver.EXTRA_NOTIF_ID, notifId)
         }
         // 每个日程的每个按钮都要有独立 requestCode，否则 extras 会被覆盖
-        val requestCode = (notifId and 0x00FFFFFF) * 4 + priority
+        val requestCode = (notifId and 0x00FFFFFF) * 4 + index
         val pending = PendingIntent.getBroadcast(
             this,
             requestCode,
@@ -601,10 +623,4 @@ class MainActivity : FlutterActivity() {
         ).build()
     }
 
-    /** 与 Dart 侧 SchedulePriority 的 index 对齐：low=0 / medium=1 / high=2 */
-    private object SchedulePriorityIndex {
-        const val LOW = 0
-        const val MEDIUM = 1
-        const val HIGH = 2
-    }
 }
