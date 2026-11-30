@@ -115,6 +115,26 @@ class AppSettings extends ChangeNotifier {
     unawaited(_save('tags_json', TagCatalog.encode(tags)));
   }
 
+  /// 调整标签顺序（设置 →「标签」长按拖拽）。
+  ///
+  /// [newIndex] 是 ReorderableListView 的语义：先取走旧项、再插到该位置上，
+  /// 因此往后拖时目标位置要减一。日程页的标签过滤、长按菜单、详情页标签
+  /// 都直接遍历 [tags]，改完顺序这三处自动一致。
+  Future<void> reorderTags(int oldIndex, int newIndex) async {
+    if (oldIndex < 0 || oldIndex >= tags.length) return;
+    var target = newIndex;
+    if (target > oldIndex) target -= 1;
+    if (target < 0) target = 0;
+    if (target >= tags.length) target = tags.length - 1;
+    if (target == oldIndex) return;
+    final list = [...tags];
+    final moved = list.removeAt(oldIndex);
+    list.insert(target, moved);
+    tags = list;
+    notifyListeners();
+    unawaited(_save('tags_json', TagCatalog.encode(tags)));
+  }
+
   Future<void> setDefaultFilter(String value) async {
     final filter = sanitizeFilter(value);
     if (defaultFilter == filter) return;

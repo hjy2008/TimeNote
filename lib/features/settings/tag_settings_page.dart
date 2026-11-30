@@ -44,24 +44,48 @@ class _TagSettingsPageState extends State<TagSettingsPage> {
             listenable: AppSettings.instance,
             builder: (context, _) {
               final settings = AppSettings.instance;
-              return ListView(
+              // 长按整行可拖动排序；顺序即日程页标签过滤 / 长按菜单 / 详情页
+              // 标签的展示顺序（都直接遍历 AppSettings.tags）。
+              return ReorderableListView.builder(
                 padding: EdgeInsets.fromLTRB(20, 12, 20, 40),
-                children: [
-                  _topBar(context),
-                  SizedBox(height: 16),
-                  Text(
-                    '长按日程卡片可快速切换标签；新识别的日程默认使用「默认标签」。',
-                    style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.5,
-                        color: context.fg(0.6)),
+                buildDefaultDragHandles: false,
+                header: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _topBar(context),
+                    SizedBox(height: 16),
+                    Text(
+                      '长按标签可拖动调整顺序；日程页的标签过滤按同一顺序排列。'
+                      '长按日程卡片可快速切换标签，新识别的日程默认使用「默认标签」。',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.5,
+                          color: context.fg(0.6)),
+                    ),
+                    SizedBox(height: 16),
+                  ],
+                ),
+                footer: Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _actionButton(
+                        '新增标签', () => _openEditor(context, null)),
                   ),
-                  SizedBox(height: 16),
-                  for (final tag in settings.tags)
-                    _tagRow(context, tag, settings),
-                  SizedBox(height: 6),
-                  _actionButton('新增标签', () => _openEditor(context, null)),
-                ],
+                ),
+                itemCount: settings.tags.length,
+                onReorder: (oldIndex, newIndex) {
+                  HapticFeedback.mediumImpact();
+                  settings.reorderTags(oldIndex, newIndex);
+                },
+                itemBuilder: (context, i) {
+                  final tag = settings.tags[i];
+                  return ReorderableDelayedDragStartListener(
+                    key: ValueKey('tag-row-${tag.id}'),
+                    index: i,
+                    child: _tagRow(context, tag, settings),
+                  );
+                },
               );
             },
           ),
@@ -125,6 +149,10 @@ class _TagSettingsPageState extends State<TagSettingsPage> {
                 ],
               ),
             ),
+            // 长按整行即可拖动；这个图标只是提示「可排序」，不单独响应手势
+            Icon(Icons.drag_handle_rounded,
+                size: 19, color: context.fg(0.3)),
+            SizedBox(width: 2),
             GestureDetector(
               onTap: canDelete ? () => _confirmDelete(context, tag) : null,
               behavior: HitTestBehavior.opaque,
