@@ -5,7 +5,7 @@ class AppConstants {
   // ── 应用信息 ──
   static const String appName = '时笺';
   /// 发布版本（与 pubspec.yaml 的 version 同步更新；关于页展示用）
-  static const String appVersion = '2.17.0';
+  static const String appVersion = '2.18.0';
 
   // ── 应用更新（GitHub Release + gh-proxy 镜像）──
   /// 应用包名（与 android build.gradle.kts 的 applicationId 一致，用于校验下载的 APK）
