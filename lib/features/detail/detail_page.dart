@@ -8,6 +8,7 @@ import '../../core/theme/liquid_glass.dart';
 import '../../core/theme/tag_icon.dart';
 import '../../data/models/schedule_item.dart';
 import '../../core/theme/app_theme.dart';
+import 'date_time_picker_sheet.dart';
 
 /// 统一的日期时间格式：详情页展示与编辑面板共用
 final DateFormat _dateFmt = DateFormat('yyyy年M月d日 HH:mm');
@@ -349,34 +350,17 @@ class _DetailEditorSheetState extends State<_DetailEditorSheet> {
     super.dispose();
   }
 
-  /// 先选日历日期、再选具体时间；返回 null 表示取消
+  /// 打开 App 内自绘的「日历 + 时间」面板（不调用系统 DatePicker / TimePicker）；
+  /// 返回 null 表示取消。
   Future<DateTime?> _pickDateTime(DateTime? initial) async {
-    final now = DateTime.now();
-    final base = initial ?? now;
-    var initialDate = DateTime(base.year, base.month, base.day);
-    final firstDate = DateTime(2000);
-    final lastDate = DateTime(2100);
-    if (initialDate.isBefore(firstDate)) initialDate = firstDate;
-    if (initialDate.isAfter(lastDate)) initialDate = lastDate;
-    final date = await showDatePicker(
+    // 先收起键盘，避免输入法挡住面板
+    FocusScope.of(context).unfocus();
+    final picked = await showDateTimePickerSheet(
       context: context,
-      initialDate: initialDate,
-      firstDate: firstDate,
-      lastDate: lastDate,
-      helpText: '选择日期',
+      initial: initial,
     );
-    if (date == null || !mounted) return null;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(base),
-      helpText: '选择时间',
-      builder: (ctx, child) => MediaQuery(
-        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
-        child: child!,
-      ),
-    );
-    if (time == null || !mounted) return null;
-    return DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (!mounted) return null;
+    return picked;
   }
 
   Future<void> _pickStart() async {
