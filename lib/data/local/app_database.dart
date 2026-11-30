@@ -184,6 +184,29 @@ class AppDatabase {
     );
   }
 
+  /// 详情页编辑：更新标题 / 开始时间 / 结束时间 / 地点
+  /// （时间传 null 表示「时间待定」，地点传 null 表示清空）
+  Future<void> updateScheduleDetail(
+    String id, {
+    required String title,
+    required DateTime? startTime,
+    required DateTime? endTime,
+    required String? location,
+  }) async {
+    final d = await db;
+    await d.update(
+      'schedules',
+      {
+        'title': title,
+        'start_time': startTime?.millisecondsSinceEpoch,
+        'end_time': endTime?.millisecondsSinceEpoch,
+        'location': location,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   Future<void> updateScheduleCompleted(String id, bool completed) async {
     final d = await db;
     await d.update(

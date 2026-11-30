@@ -356,6 +356,13 @@ class _HomePageState extends State<HomePage> {
             page: DetailPage(
               item: item,
               onTagChanged: (tagId) => repository.setTag(item.id, tagId),
+              onSave: (updated) => repository.updateDetail(
+                updated.id,
+                title: updated.title,
+                startTime: updated.startTime,
+                endTime: updated.endTime,
+                location: updated.location,
+              ),
             ),
           ),
         ),

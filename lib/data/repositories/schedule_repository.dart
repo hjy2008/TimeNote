@@ -88,6 +88,24 @@ class ScheduleRepository extends ChangeNotifier {
     await load();
   }
 
+  /// 详情页编辑：改标题 / 时间 / 地点（时间为 null = 时间待定，地点 null = 清空）
+  Future<void> updateDetail(
+    String id, {
+    required String title,
+    required DateTime? startTime,
+    required DateTime? endTime,
+    required String? location,
+  }) async {
+    await _db.updateScheduleDetail(
+      id,
+      title: title,
+      startTime: startTime,
+      endTime: endTime,
+      location: location,
+    );
+    await load();
+  }
+
   /// 标签被删除：把该标签下的日程统一改到 [toTagId]（通常是默认标签）
   Future<void> reassignTag(String fromTagId, String toTagId) async {
     await _db.reassignScheduleTag(fromTagId, toTagId);

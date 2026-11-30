@@ -119,6 +119,30 @@ class ScheduleItem {
         createdAt: createdAt,
       );
 
+  /// 详情页编辑后的新快照：标题 / 开始时间 / 结束时间 / 地点
+  /// （时间为 null 表示「时间待定」，地点为 null 表示清空）。
+  ScheduleItem withDetails({
+    required String title,
+    required DateTime? startTime,
+    required DateTime? endTime,
+    required String? location,
+  }) =>
+      ScheduleItem(
+        id: id,
+        title: title,
+        startTime: startTime,
+        endTime: endTime,
+        location: location,
+        description: description,
+        sourceApp: sourceApp,
+        rawText: rawText,
+        confidence: confidence,
+        tagId: tagId,
+        completed: completed,
+        deletedAt: deletedAt,
+        createdAt: createdAt,
+      );
+
   /// 旧库 / 异常数据兜底：没有 tag_id 时按 2.14 及更早的 priority 映射
   /// （0=一般 / 1=中等 / 2=紧急），再不行回落「一般」。
   static String _tagIdFromMap(Map<String, dynamic> m) {

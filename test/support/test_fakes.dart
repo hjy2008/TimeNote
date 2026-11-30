@@ -87,6 +87,27 @@ class FakeScheduleRepository extends ScheduleRepository {
         .toList();
     notifyListeners();
   }
+
+  @override
+  Future<void> updateDetail(
+    String id, {
+    required String title,
+    required DateTime? startTime,
+    required DateTime? endTime,
+    required String? location,
+  }) async {
+    _list = _list
+        .map((e) => e.id == id
+            ? e.withDetails(
+                title: title,
+                startTime: startTime,
+                endTime: endTime,
+                location: location,
+              )
+            : e)
+        .toList();
+    notifyListeners();
+  }
 }
 
 ScheduleItem makeItem(
